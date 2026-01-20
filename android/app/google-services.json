@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "151275675066",
+    "project_id": "ungdungtimtro",
+    "storage_bucket": "ungdungtimtro.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:151275675066:android:337973d7069c92baa95183",
+        "android_client_info": {
+          "package_name": "com.example.btl_mobile"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAl3urLKzRm-vdvhY5CyrHrug_VriA2aHQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

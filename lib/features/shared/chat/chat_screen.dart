@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../../data/services/chat_service.dart';
 import '../../../data/models/message_model.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import '../../../data/models/room_model.dart';
+import '../../tenant/room_detail/room_detail_screen.dart';
 
 class ChatScreen extends StatefulWidget {
   final String conversationId;
@@ -27,22 +29,20 @@ class _ChatScreenState extends State<ChatScreen> {
   final String _currentUserId =
       FirebaseAuth.instance.currentUser!.uid;
 
+  String _roomTitle = '';
+  String _tenantId = '';
+  String _tenantName = '';
+  String _landlordId = '';
+  String _landlordName = '';
+
   @override
   void initState() {
     super.initState();
 
-    // ✅ MARK MESSAGES AS READ KHI MỞ CHAT
     _chatService.markMessagesAsRead(
       widget.conversationId,
       _currentUserId,
     );
-  }
-
-  @override
-  void dispose() {
-    _textCtrl.dispose();
-    _scrollCtrl.dispose();
-    super.dispose();
   }
 
   // ================= SEND MESSAGE =================
@@ -67,7 +67,7 @@ class _ChatScreenState extends State<ChatScreen> {
     Future.delayed(const Duration(milliseconds: 100), () {
       if (_scrollCtrl.hasClients) {
         _scrollCtrl.animateTo(
-          0, // 🔥 vì reverse = true
+          0,
           duration: const Duration(milliseconds: 250),
           curve: Curves.easeOut,
         );
@@ -78,100 +78,209 @@ class _ChatScreenState extends State<ChatScreen> {
   // ================= UI =================
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Trò chuyện'),
-      ),
-      body: Column(
-        children: [
-          // ===== MESSAGE LIST =====
-          Expanded(
-            child: StreamBuilder<List<Message>>(
-              stream: _chatService.getMessages(widget.conversationId),
-              builder: (context, snapshot) {
-                if (snapshot.connectionState ==
-                    ConnectionState.waiting) {
-                  return const Center(
-                    child: CircularProgressIndicator(),
-                  );
-                }
+    return StreamBuilder<DocumentSnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('conversations')
+          .doc(widget.conversationId)
+          .snapshots(),
+      builder: (context, snapshot) {
+        if (!snapshot.hasData) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
 
-                if (!snapshot.hasData || snapshot.data!.isEmpty) {
-                  return const Center(
-                    child: Text('Chưa có tin nhắn'),
-                  );
-                }
+        final data =
+            snapshot.data!.data() as Map<String, dynamic>? ?? {};
 
-                final messages = snapshot.data!;
+        _roomTitle = data['roomTitle'] ?? _roomTitle;
+        _tenantName = data['tenantName'] ?? _tenantName;
+        _landlordName = data['landlordName'] ?? _landlordName;
+        _tenantId = data['tenantId'] ?? '';
+        _landlordId = data['landlordId'] ?? '';
 
-                return ListView.builder(
-                  controller: _scrollCtrl,
-                  reverse: true, // ✅ QUAN TRỌNG
-                  padding: const EdgeInsets.all(12),
-                  itemCount: messages.length,
-                  itemBuilder: (context, index) {
-                    final msg = messages[index];
-                    final isMe =
-                        msg.senderId == _currentUserId;
+        final isLandlord = _currentUserId == _landlordId;
+        final otherUserName =
+        isLandlord ? _tenantName : _landlordName;
 
-                    return _messageBubble(msg, isMe);
-                  },
-                );
-              },
+        return Scaffold(
+          appBar: AppBar(
+            titleSpacing: 0,
+            title: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  otherUserName,
+                  style: const TextStyle(fontSize: 16),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Phòng: $_roomTitle',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: Colors.white70,
+                  ),
+                ),
+              ],
             ),
           ),
+          body: Column(
+            children: [
+              Expanded(
+                child: StreamBuilder<List<Message>>(
+                  stream:
+                  _chatService.getMessages(widget.conversationId),
+                  builder: (context, snapshot) {
+                    if (!snapshot.hasData) {
+                      return const Center(
+                        child: CircularProgressIndicator(),
+                      );
+                    }
 
-          // ===== INPUT BAR =====
-          _inputBar(),
-        ],
-      ),
+                    final messages = snapshot.data!;
+                    if (messages.isEmpty) {
+                      return const Center(
+                        child: Text('Chưa có tin nhắn'),
+                      );
+                    }
+
+                    return ListView.builder(
+                      controller: _scrollCtrl,
+                      reverse: true,
+                      padding: const EdgeInsets.all(12),
+                      itemCount: messages.length,
+                      itemBuilder: (context, index) {
+                        final msg = messages[index];
+                        final isMe =
+                            msg.senderId == _currentUserId;
+
+                        final senderName = isMe
+                            ? 'Bạn'
+                            : (msg.senderId == _tenantId
+                            ? _tenantName
+                            : _landlordName);
+
+                        if (msg.type == 'room') {
+                          return _roomMessageCard(msg, senderName);
+                        }
+
+                        return _textBubble(msg, isMe, senderName);
+                      },
+                    );
+                  },
+                ),
+              ),
+              _inputBar(),
+            ],
+          ),
+        );
+      },
     );
   }
 
-  // ================= MESSAGE BUBBLE =================
-  Widget _messageBubble(Message msg, bool isMe) {
-    return Align(
-      alignment:
-      isMe ? Alignment.centerRight : Alignment.centerLeft,
-      child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 4),
-        padding: const EdgeInsets.symmetric(
-          horizontal: 14,
-          vertical: 10,
-        ),
-        constraints: const BoxConstraints(maxWidth: 280),
-        decoration: BoxDecoration(
-          color: isMe ? Colors.orange : Colors.grey.shade200,
-          borderRadius: BorderRadius.only(
-            topLeft: const Radius.circular(14),
-            topRight: const Radius.circular(14),
-            bottomLeft:
-            isMe ? const Radius.circular(14) : Radius.zero,
-            bottomRight:
-            isMe ? Radius.zero : const Radius.circular(14),
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment:
-          isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+  // ================= ROOM MESSAGE =================
+  Widget _roomMessageCard(Message msg, String senderName) {
+    if (msg.roomId == null) return const SizedBox();
+
+    return FutureBuilder<DocumentSnapshot>(
+      future: FirebaseFirestore.instance
+          .collection('rooms')
+          .doc(msg.roomId)
+          .get(),
+      builder: (context, snapshot) {
+        if (!snapshot.hasData || !snapshot.data!.exists) {
+          return const SizedBox();
+        }
+
+        final room = Room.fromFirestore(snapshot.data!);
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              msg.text,
-              style: TextStyle(
-                color: isMe ? Colors.white : Colors.black,
-                fontSize: 14,
+              senderName,
+              style: const TextStyle(
+                fontSize: 11,
+                color: Colors.grey,
               ),
             ),
             const SizedBox(height: 4),
-            Text(
-              _formatTime(msg.createdAt),
-              style: TextStyle(
-                fontSize: 10,
-                color: isMe ? Colors.white70 : Colors.grey,
+            GestureDetector(
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => RoomDetailScreen(room: room),
+                  ),
+                );
+              },
+              child: Card(
+                color: Colors.orange.shade50,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: ListTile(
+                  leading:
+                  const Icon(Icons.home, color: Colors.orange),
+                  title: Text(
+                    room.title,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  subtitle: const Text(
+                    'Xem chi tiết phòng',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                ),
               ),
             ),
           ],
-        ),
+        );
+      },
+    );
+  }
+
+  // ================= TEXT MESSAGE =================
+  Widget _textBubble(
+      Message msg,
+      bool isMe,
+      String senderName,
+      ) {
+    return Align(
+      alignment:
+      isMe ? Alignment.centerRight : Alignment.centerLeft,
+      child: Column(
+        crossAxisAlignment:
+        isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+        children: [
+          Text(
+            senderName,
+            style: const TextStyle(
+              fontSize: 11,
+              color: Colors.grey,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 10,
+            ),
+            margin: const EdgeInsets.symmetric(vertical: 4),
+            constraints: const BoxConstraints(maxWidth: 280),
+            decoration: BoxDecoration(
+              color: isMe ? Colors.orange : Colors.grey.shade200,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Text(
+              msg.text,
+              style: TextStyle(
+                color: isMe ? Colors.white : Colors.black,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -179,51 +288,30 @@ class _ChatScreenState extends State<ChatScreen> {
   // ================= INPUT BAR =================
   Widget _inputBar() {
     return SafeArea(
-      child: Container(
-        padding:
-        const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.05),
-              blurRadius: 4,
-            ),
-          ],
-        ),
+      child: Padding(
+        padding: const EdgeInsets.all(8),
         child: Row(
           children: [
             Expanded(
               child: TextField(
                 controller: _textCtrl,
-                textInputAction: TextInputAction.send,
                 onSubmitted: (_) => _sendMessage(),
                 decoration: InputDecoration(
                   hintText: 'Nhập tin nhắn...',
-                  contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 16),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(24),
                   ),
                 ),
               ),
             ),
-            const SizedBox(width: 6),
             IconButton(
-              icon: const Icon(
-                Icons.send,
-                color: Colors.orange,
-              ),
+              icon:
+              const Icon(Icons.send, color: Colors.orange),
               onPressed: _sendMessage,
             ),
           ],
         ),
       ),
     );
-  }
-
-  String _formatTime(Timestamp timestamp) {
-    final date = timestamp.toDate();
-    return '${date.hour}:${date.minute.toString().padLeft(2, '0')}';
   }
 }

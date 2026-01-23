@@ -17,15 +17,25 @@ class _HomeScreenState extends State<HomeScreen> {
   String selectedType = 'Tất cả';
   String keyword = '';
 
-  // nhập city khi chọn "Khác..."
   final TextEditingController _customCityCtrl =
   TextEditingController();
 
-  // ✅ SẴN CHO FILTER NÂNG CAO
+  // ================= ADVANCED FILTER =================
   int? minPrice;
   int? maxPrice;
   int? minArea;
   int? maxArea;
+
+  // ================= BANNER =================
+  final PageController _bannerCtrl = PageController();
+
+  final List<String> banners = [
+    'assets/images/banner1.jpg',
+    'assets/images/banner2.jpg',
+    'assets/images/banner3.jpg',
+    'assets/images/banner4.jpg',
+    'assets/images/banner5.jpg',
+  ];
 
   // ================= DATA =================
   final List<String> cities = [
@@ -44,8 +54,34 @@ class _HomeScreenState extends State<HomeScreen> {
   ];
 
   @override
+  void initState() {
+    super.initState();
+    Future.delayed(const Duration(seconds: 3), _autoSlide);
+  }
+
+  /// 👉 Auto slide KHÔNG setState → không rebuild HomeScreen
+  void _autoSlide() {
+    if (!mounted) return;
+
+    final currentPage =
+    _bannerCtrl.hasClients ? _bannerCtrl.page ?? 0 : 0;
+
+    final nextPage =
+        (currentPage.round() + 1) % banners.length;
+
+    _bannerCtrl.animateToPage(
+      nextPage,
+      duration: const Duration(milliseconds: 500),
+      curve: Curves.easeInOut,
+    );
+
+    Future.delayed(const Duration(seconds: 3), _autoSlide);
+  }
+
+  @override
   void dispose() {
     _customCityCtrl.dispose();
+    _bannerCtrl.dispose();
     super.dispose();
   }
 
@@ -67,7 +103,8 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       body: Column(
         children: [
-          _buildHeader(),
+          _buildBannerSlider(),
+          const SizedBox(height: 8),
           _buildSearchBar(),
           _buildFilter(),
           Expanded(child: _buildRoomList()),
@@ -76,27 +113,26 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // ================= HEADER =================
-  Widget _buildHeader() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: const [
-          Text(
-            'TÌM TRỌ LIỀN TAY',
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-              color: Colors.orange,
+  // ================= BANNER SLIDER =================
+  Widget _buildBannerSlider() {
+    return SizedBox(
+      height: 180,
+      child: PageView.builder(
+        controller: _bannerCtrl,
+        itemCount: banners.length,
+        itemBuilder: (_, i) {
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: Image.asset(
+                banners[i],
+                fit: BoxFit.cover,
+                gaplessPlayback: true, // chống nhấp nháy
+              ),
             ),
-          ),
-          SizedBox(height: 4),
-          Text(
-            'Giá tốt – phòng thật – thông tin rõ ràng',
-            style: TextStyle(fontSize: 14),
-          ),
-        ],
+          );
+        },
       ),
     );
   }
@@ -107,17 +143,19 @@ class _HomeScreenState extends State<HomeScreen> {
       padding: const EdgeInsets.symmetric(horizontal: 12),
       child: TextField(
         decoration: InputDecoration(
-          hintText: 'Tìm theo địa chỉ, quận, tiêu đề...',
+          hintText: 'Tìm theo tiêu đề, địa chỉ, quận...',
           prefixIcon: const Icon(Icons.search),
           filled: true,
           fillColor: Colors.grey.shade100,
           border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(10),
             borderSide: BorderSide.none,
           ),
         ),
         onChanged: (value) {
-          setState(() => keyword = value.trim().toLowerCase());
+          setState(() {
+            keyword = value.trim().toLowerCase();
+          });
         },
       ),
     );
@@ -131,27 +169,33 @@ class _HomeScreenState extends State<HomeScreen> {
         children: [
           // ===== CITY =====
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
             decoration: BoxDecoration(
-              border: Border.all(color: Colors.orange),
+              border: Border.all(color: Colors.orange, width: 1.5),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<String>(
-                value: selectedCity,
-                isExpanded: true,
-                items: cities
-                    .map(
-                      (e) => DropdownMenuItem(
-                    value: e,
-                    child: Text(e),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: SizedBox(
+                height: 48,
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<String>(
+                    value: selectedCity,
+                    isExpanded: true,
+                    icon: const Icon(Icons.keyboard_arrow_down),
+                    items: cities
+                        .map(
+                          (e) => DropdownMenuItem(
+                        value: e,
+                        child: Text(e),
+                      ),
+                    )
+                        .toList(),
+                    onChanged: (value) {
+                      if (value == null) return;
+                      setState(() => selectedCity = value);
+                    },
                   ),
-                )
-                    .toList(),
-                onChanged: (value) {
-                  if (value == null) return;
-                  setState(() => selectedCity = value);
-                },
+                ),
               ),
             ),
           ),
@@ -212,7 +256,8 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (context, snapshot) {
         if (snapshot.connectionState ==
             ConnectionState.waiting) {
-          return const Center(child: CircularProgressIndicator());
+          return const Center(
+              child: CircularProgressIndicator());
         }
 
         if (!snapshot.hasData ||
@@ -225,8 +270,11 @@ class _HomeScreenState extends State<HomeScreen> {
             .where((room) {
           // ===== CITY =====
           if (selectedCity != 'Tất cả') {
-            final cityFilter = selectedCity == 'Khác...'
-                ? _customCityCtrl.text.trim().toLowerCase()
+            final cityFilter =
+            selectedCity == 'Khác...'
+                ? _customCityCtrl.text
+                .trim()
+                .toLowerCase()
                 : selectedCity.toLowerCase();
 
             if (cityFilter.isNotEmpty &&
@@ -249,15 +297,15 @@ class _HomeScreenState extends State<HomeScreen> {
             if (!text.contains(keyword)) return false;
           }
 
-          // ===== ADVANCED FILTER =====
-          if (minPrice != null && room.price < minPrice!)
-            return false;
-          if (maxPrice != null && room.price > maxPrice!)
-            return false;
-          if (minArea != null && room.area < minArea!)
-            return false;
-          if (maxArea != null && room.area > maxArea!)
-            return false;
+          // ===== ADVANCED =====
+          if (minPrice != null &&
+              room.price < minPrice!) return false;
+          if (maxPrice != null &&
+              room.price > maxPrice!) return false;
+          if (minArea != null &&
+              room.area < minArea!) return false;
+          if (maxArea != null &&
+              room.area > maxArea!) return false;
 
           return true;
         }).toList();
@@ -274,8 +322,7 @@ class _HomeScreenState extends State<HomeScreen> {
           padding: const EdgeInsets.all(12),
           itemCount: rooms.length,
           itemBuilder: (_, i) {
-            final room = rooms[i];
-            return _roomCard(room);
+            return _roomCard(rooms[i]);
           },
         );
       },
@@ -335,8 +382,9 @@ class _HomeScreenState extends State<HomeScreen> {
                     Text(
                       'Giá: ${room.price}đ',
                       style: const TextStyle(
-                          color: Colors.red,
-                          fontWeight: FontWeight.bold),
+                        color: Colors.red,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                     const SizedBox(height: 4),
                     Text('Diện tích: ${room.area} m²'),

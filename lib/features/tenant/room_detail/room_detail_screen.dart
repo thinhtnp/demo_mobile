@@ -38,16 +38,14 @@ class _RoomDetailScreenState extends State<RoomDetailScreen> {
   }
 
   Future<void> _checkFavorite() async {
-    final result =
-    await _favoriteService.isFavorite(widget.room.id);
+    final result = await _favoriteService.isFavorite(widget.room.id);
     if (mounted) setState(() => isFavorite = result);
   }
 
   @override
   Widget build(BuildContext context) {
     final images = {
-      if (widget.room.coverImage.isNotEmpty)
-        widget.room.coverImage,
+      if (widget.room.coverImage.isNotEmpty) widget.room.coverImage,
       ...widget.room.images,
     }.toList();
 
@@ -131,18 +129,15 @@ class _RoomDetailScreenState extends State<RoomDetailScreen> {
           ),
           onPressed: () {
             if (!_pageCtrl.hasClients) return;
-
-            if (left) {
-              _pageCtrl.previousPage(
-                duration: const Duration(milliseconds: 300),
-                curve: Curves.ease,
-              );
-            } else {
-              _pageCtrl.nextPage(
-                duration: const Duration(milliseconds: 300),
-                curve: Curves.ease,
-              );
-            }
+            left
+                ? _pageCtrl.previousPage(
+              duration: const Duration(milliseconds: 300),
+              curve: Curves.ease,
+            )
+                : _pageCtrl.nextPage(
+              duration: const Duration(milliseconds: 300),
+              curve: Curves.ease,
+            );
           },
         ),
       ),
@@ -158,31 +153,24 @@ class _RoomDetailScreenState extends State<RoomDetailScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            r.title,
-            style: const TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
+          Text(r.title,
+              style:
+              const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
           const SizedBox(height: 6),
           Text(
             'Giá: ${r.price}đ / tháng',
             style: const TextStyle(
-              color: Colors.red,
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-            ),
+                color: Colors.red,
+                fontSize: 16,
+                fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 6),
           _info(Icons.location_on, r.address),
           _info(Icons.square_foot, '${r.area} m²'),
           _info(Icons.home, r.type),
           const SizedBox(height: 12),
-          const Text(
-            'MÔ TẢ PHÒNG',
-            style: TextStyle(fontWeight: FontWeight.bold),
-          ),
+          const Text('MÔ TẢ PHÒNG',
+              style: TextStyle(fontWeight: FontWeight.bold)),
           const SizedBox(height: 6),
           Text(r.description.isEmpty ? 'Chưa có mô tả' : r.description),
         ],
@@ -209,27 +197,12 @@ class _RoomDetailScreenState extends State<RoomDetailScreen> {
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'TIỆN ÍCH',
-            style: TextStyle(fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: widget.room.amenities
-                .map(
-                  (a) => Chip(
-                label: Text(a),
-                backgroundColor: Colors.grey[200],
-              ),
-            )
-                .toList(),
-          ),
-        ],
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: widget.room.amenities
+            .map((a) => Chip(label: Text(a)))
+            .toList(),
       ),
     );
   }
@@ -243,38 +216,12 @@ class _RoomDetailScreenState extends State<RoomDetailScreen> {
           .get(),
       builder: (_, snap) {
         if (!snap.hasData) return const SizedBox();
-
         final d = snap.data!.data() as Map<String, dynamic>;
 
-        return Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            children: [
-              ListTile(
-                leading: const CircleAvatar(child: Icon(Icons.person)),
-                title: Text(d['name'] ?? 'Chủ trọ'),
-                subtitle: Text(d['phone'] ?? ''),
-                trailing: IconButton(
-                  icon: Icon(
-                    showOwnerDetail
-                        ? Icons.expand_less
-                        : Icons.expand_more,
-                  ),
-                  onPressed: () =>
-                      setState(() => showOwnerDetail = !showOwnerDetail),
-                ),
-              ),
-              if (showOwnerDetail)
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Email: ${d['email'] ?? ''}'),
-                    const SizedBox(height: 6),
-                    const Text('Vai trò: Chủ trọ'),
-                  ],
-                )
-            ],
-          ),
+        return ListTile(
+          leading: const CircleAvatar(child: Icon(Icons.person)),
+          title: Text(d['name'] ?? 'Chủ trọ'),
+          subtitle: Text(d['phone'] ?? ''),
         );
       },
     );
@@ -312,7 +259,55 @@ class _RoomDetailScreenState extends State<RoomDetailScreen> {
     );
   }
 
-  // ================= ACTION =================
+  // ================= CHAT =================
+  Future<void> _chatWithOwner() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+
+    // ===== TENANT =====
+    final tenantSnap = await FirebaseFirestore.instance
+        .collection('users')
+        .doc(user.uid)
+        .get();
+    final tenantName = tenantSnap.data()?['name'] ?? 'Người thuê';
+
+    // ===== LANDLORD =====
+    final landlordSnap = await FirebaseFirestore.instance
+        .collection('users')
+        .doc(widget.room.ownerId)
+        .get();
+    final landlordName = landlordSnap.data()?['name'] ?? 'Chủ trọ';
+
+    final conversationId =
+    await _chatService.getOrCreateConversation(
+      roomId: widget.room.id,
+      roomTitle: widget.room.title,
+      tenantId: user.uid,
+      tenantName: tenantName,
+      landlordId: widget.room.ownerId,
+      landlordName: landlordName,
+    );
+
+    if (!mounted) return;
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ChatScreen(
+          conversationId: conversationId,
+          otherUserId: widget.room.ownerId,
+        ),
+      ),
+    );
+  }
+
+  // ================= FAVORITE =================
+  Future<void> _toggleFavorite() async {
+    final result = await _favoriteService.toggle(widget.room.id);
+    if (mounted) setState(() => isFavorite = result);
+  }
+
+  // ================= CALL =================
   Future<void> _callOwner() async {
     final snap = await FirebaseFirestore.instance
         .collection('users')
@@ -323,38 +318,6 @@ class _RoomDetailScreenState extends State<RoomDetailScreen> {
     if (phone == null || phone.toString().isEmpty) return;
 
     final uri = Uri.parse('tel:$phone');
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri);
-    }
-  }
-
-  Future<void> _chatWithOwner() async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
-
-    final id = await _chatService.getOrCreateConversation(
-      roomId: widget.room.id,
-      tenantId: user.uid,
-      landlordId: widget.room.ownerId,
-    );
-
-    if (!mounted) return;
-
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => ChatScreen(
-          conversationId: id,
-          otherUserId: widget.room.ownerId,
-        ),
-      ),
-    );
-  }
-
-  // ================= FAVORITE =================
-  Future<void> _toggleFavorite() async {
-    final result =
-    await _favoriteService.toggle(widget.room.id);
-    if (mounted) setState(() => isFavorite = result);
+    if (await canLaunchUrl(uri)) await launchUrl(uri);
   }
 }

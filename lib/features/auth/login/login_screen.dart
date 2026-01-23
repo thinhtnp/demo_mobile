@@ -157,7 +157,7 @@ class _LoginScreenState extends State<LoginScreen> {
         return;
       }
 
-      // ✅ ĐIỀU HƯỚNG THEO ROLE (QUAN TRỌNG)
+      //ĐIỀU HƯỚNG THEO ROLE
       if (user.role == 'tenant') {
         Navigator.pushReplacement(
           context,

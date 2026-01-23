@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'home/home_screen.dart';
 import 'search/search_screen.dart';
@@ -32,9 +33,10 @@ class _TenantMainScreenState extends State<TenantMainScreen> {
     _loadUser();
 
     _screens = [
-      const HomeScreen(),   // 0
-      const SearchScreen(), // 1
-      FavoriteScreen(),     // 2 (non-const)
+      const HomeScreen(),         // 0
+      const SearchScreen(),       // 1
+      const NotificationScreen(), // 2
+      FavoriteScreen(),           // 3
     ];
   }
 
@@ -51,8 +53,7 @@ class _TenantMainScreenState extends State<TenantMainScreen> {
   void _setIndex(int index) {
     if (!mounted) return;
 
-    // PROFILE → mở riêng
-    if (index == 3) {
+    if (index == 4) {
       _openProfile();
       return;
     }
@@ -77,7 +78,6 @@ class _TenantMainScreenState extends State<TenantMainScreen> {
     );
   }
 
-  // ✅ LOGOUT CHUẨN
   Future<void> _logout() async {
     await FirebaseAuth.instance.signOut();
     if (!mounted) return;
@@ -87,6 +87,19 @@ class _TenantMainScreenState extends State<TenantMainScreen> {
       MaterialPageRoute(builder: (_) => const LoginScreen()),
           (route) => false,
     );
+  }
+
+  // ================= BADGE STREAM =================
+  Stream<int> _unreadNotificationCount() {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return const Stream.empty();
+
+    return FirebaseFirestore.instance
+        .collection('notifications')
+        .where('receiverId', isEqualTo: uid)
+        .where('isRead', isEqualTo: false)
+        .snapshots()
+        .map((snap) => snap.docs.length);
   }
 
   @override
@@ -105,20 +118,64 @@ class _TenantMainScreenState extends State<TenantMainScreen> {
         unselectedItemColor: Colors.grey,
         type: BottomNavigationBarType.fixed,
         onTap: _setIndex,
-        items: const [
-          BottomNavigationBarItem(
+        items: [
+          const BottomNavigationBarItem(
             icon: Icon(Icons.home),
             label: 'Trang chủ',
           ),
-          BottomNavigationBarItem(
+          const BottomNavigationBarItem(
             icon: Icon(Icons.search),
             label: 'Tìm phòng',
           ),
+
+          // 🔔 NOTIFICATION + BADGE
           BottomNavigationBarItem(
+            label: 'Thông báo',
+            icon: StreamBuilder<int>(
+              stream: _unreadNotificationCount(),
+              builder: (context, snapshot) {
+                final count = snapshot.data ?? 0;
+
+                return Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    const Icon(Icons.notifications_none),
+                    if (count > 0)
+                      Positioned(
+                        right: -6,
+                        top: -4,
+                        child: Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: const BoxDecoration(
+                            color: Colors.red,
+                            shape: BoxShape.circle,
+                          ),
+                          constraints: const BoxConstraints(
+                            minWidth: 16,
+                            minHeight: 16,
+                          ),
+                          child: Text(
+                            count > 9 ? '9+' : '$count',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+          ),
+
+          const BottomNavigationBarItem(
             icon: Icon(Icons.favorite_border),
             label: 'Yêu thích',
           ),
-          BottomNavigationBarItem(
+          const BottomNavigationBarItem(
             icon: Icon(Icons.person_outline),
             label: 'Tài khoản',
           ),
@@ -173,24 +230,19 @@ class _TenantMainScreenState extends State<TenantMainScreen> {
             },
           ),
           _drawerItem(
-            icon: Icons.favorite,
-            title: 'Phòng yêu thích',
+            icon: Icons.notifications,
+            title: 'Thông báo',
             onTap: () {
               _setIndex(2);
               Navigator.pop(context);
             },
           ),
           _drawerItem(
-            icon: Icons.notifications,
-            title: 'Thông báo',
+            icon: Icons.favorite,
+            title: 'Phòng yêu thích',
             onTap: () {
+              _setIndex(3);
               Navigator.pop(context);
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const NotificationScreen(),
-                ),
-              );
             },
           ),
           const Divider(),

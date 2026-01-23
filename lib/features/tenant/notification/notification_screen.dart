@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import '../../shared/chat/chat_screen.dart';
+
 class NotificationScreen extends StatelessWidget {
   const NotificationScreen({super.key});
 
@@ -23,23 +25,20 @@ class NotificationScreen extends StatelessWidget {
       body: StreamBuilder<QuerySnapshot>(
         stream: FirebaseFirestore.instance
             .collection('notifications')
-            .where('userId', isEqualTo: uid)
+            .where('receiverId', isEqualTo: uid) // ✅ SỬA
             .orderBy('createdAt', descending: true)
             .snapshots(),
         builder: (context, snapshot) {
-          // ===== ERROR =====
           if (snapshot.hasError) {
             return const Center(
               child: Text('Có lỗi khi tải thông báo'),
             );
           }
 
-          // ===== LOADING =====
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
           }
 
-          // ===== EMPTY =====
           if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
             return const Center(
               child: Text('Chưa có thông báo'),
@@ -52,16 +51,18 @@ class NotificationScreen extends StatelessWidget {
             itemCount: docs.length,
             separatorBuilder: (_, __) => const Divider(height: 1),
             itemBuilder: (context, index) {
-              final data =
-                  docs[index].data() as Map<String, dynamic>? ?? {};
+              final doc = docs[index];
+              final data = doc.data() as Map<String, dynamic>? ?? {};
 
               return _notificationItem(
                 context,
-                id: docs[index].id,
-                title: data['title'] ?? 'Thông báo',
-                body: data['body'] ?? '',
+                id: doc.id,
+                senderName: data['senderName'] ?? 'Người dùng',
+                roomTitle: data['roomTitle'] ?? '',
+                message: data['message'] ?? '',
                 isRead: data['isRead'] ?? false,
-                type: data['type'] ?? 'system',
+                conversationId: data['conversationId'],
+                senderId: data['senderId'],
               );
             },
           );
@@ -70,42 +71,48 @@ class NotificationScreen extends StatelessWidget {
     );
   }
 
-  // ================= NOTIFICATION ITEM =================
+  // ================= ITEM =================
   Widget _notificationItem(
       BuildContext context, {
         required String id,
-        required String title,
-        required String body,
+        required String senderName,
+        required String roomTitle,
+        required String message,
         required bool isRead,
-        required String type,
+        required String? conversationId,
+        required String? senderId,
       }) {
-    IconData icon = Icons.notifications;
-
-    if (type == 'room') icon = Icons.home;
-    if (type == 'chat') icon = Icons.chat;
-
     return ListTile(
       leading: CircleAvatar(
         backgroundColor:
         isRead ? Colors.grey.shade300 : Colors.orange.shade100,
         child: Icon(
-          icon,
+          Icons.chat,
           color: isRead ? Colors.grey : Colors.orange,
         ),
       ),
       title: Text(
-        title.isNotEmpty ? title : 'Thông báo',
+        senderName,
         style: TextStyle(
           fontWeight: isRead ? FontWeight.normal : FontWeight.bold,
         ),
       ),
-      subtitle: body.isNotEmpty
-          ? Text(
-        body,
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-      )
-          : null,
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (roomTitle.isNotEmpty)
+            Text(
+              'Phòng: $roomTitle',
+              style: const TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+          const SizedBox(height: 2),
+          Text(
+            message,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ),
       trailing: !isRead
           ? Container(
         width: 8,
@@ -117,16 +124,24 @@ class NotificationScreen extends StatelessWidget {
       )
           : null,
       onTap: () async {
-        try {
-          await FirebaseFirestore.instance
-              .collection('notifications')
-              .doc(id)
-              .update({'isRead': true});
-        } catch (e) {
-          debugPrint('Update notification error: $e');
-        }
+        // ✅ MARK READ
+        await FirebaseFirestore.instance
+            .collection('notifications')
+            .doc(id)
+            .update({'isRead': true});
 
-        // TODO: điều hướng chi tiết (room / chat)
+        if (conversationId == null || senderId == null) return;
+
+        // ✅ OPEN CHAT
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => ChatScreen(
+              conversationId: conversationId,
+              otherUserId: senderId,
+            ),
+          ),
+        );
       },
     );
   }

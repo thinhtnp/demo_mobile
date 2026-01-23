@@ -42,20 +42,25 @@ class ConversationListScreen extends StatelessWidget {
 
           final conversations = snapshot.data!;
 
-          return ListView.builder(
+          return ListView.separated(
             itemCount: conversations.length,
+            separatorBuilder: (_, __) => const Divider(height: 1),
             itemBuilder: (context, index) {
               final convo = conversations[index];
 
+              final isLandlord = convo.landlordId == currentUserId;
+
               final otherUserId =
-              convo.tenantId == currentUserId
-                  ? convo.landlordId
-                  : convo.tenantId;
+              isLandlord ? convo.tenantId : convo.landlordId;
+
+              final otherUserName =
+              isLandlord ? convo.tenantName : convo.landlordName;
 
               return _conversationTile(
                 context,
                 convo,
                 otherUserId,
+                otherUserName,
               );
             },
           );
@@ -69,43 +74,81 @@ class ConversationListScreen extends StatelessWidget {
       BuildContext context,
       Conversation convo,
       String otherUserId,
+      String otherUserName,
       ) {
-    return FutureBuilder<DocumentSnapshot>(
-      future: FirebaseFirestore.instance
-          .collection('rooms')
-          .doc(convo.roomId)
-          .get(),
-      builder: (context, snapshot) {
-        final roomData =
-        snapshot.hasData && snapshot.data!.exists
-            ? snapshot.data!.data() as Map<String, dynamic>
-            : null;
+    return FutureBuilder<List<DocumentSnapshot?>>(
+      future: Future.wait<DocumentSnapshot?>([
+        // LOAD USER nếu thiếu tên
+        otherUserName.isEmpty
+            ? FirebaseFirestore.instance
+            .collection('users')
+            .doc(otherUserId)
+            .get()
+            : Future.value(null),
 
-        final roomTitle = roomData?['title'] ?? 'Phòng';
-        final roomImage = roomData?['coverImage'];
+        // LOAD ROOM nếu thiếu tiêu đề
+        convo.roomTitle.isEmpty
+            ? FirebaseFirestore.instance
+            .collection('rooms')
+            .doc(convo.roomId)
+            .get()
+            : Future.value(null),
+      ]),
+      builder: (context, snapshot) {
+        String displayName = otherUserName;
+        String roomTitle = convo.roomTitle;
+
+        if (snapshot.hasData) {
+          final userSnap = snapshot.data![0];
+          final roomSnap = snapshot.data![1];
+
+          if (displayName.isEmpty &&
+              userSnap != null &&
+              userSnap.exists) {
+            displayName =
+                (userSnap.data() as Map<String, dynamic>)['name'] ??
+                    'Người dùng';
+          }
+
+          if (roomTitle.isEmpty &&
+              roomSnap != null &&
+              roomSnap.exists) {
+            roomTitle =
+                (roomSnap.data() as Map<String, dynamic>)['title'] ??
+                    'Phòng';
+          }
+        }
 
         return ListTile(
           leading: CircleAvatar(
             backgroundColor: Colors.orange.shade100,
-            backgroundImage:
-            roomImage != null && roomImage.isNotEmpty
-                ? NetworkImage(roomImage)
-                : null,
-            child: roomImage == null
-                ? const Icon(Icons.home, color: Colors.orange)
-                : null,
+            child: const Icon(Icons.person, color: Colors.orange),
           ),
           title: Text(
-            roomTitle,
+            displayName.isNotEmpty ? displayName : 'Người dùng',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontWeight: FontWeight.bold),
           ),
-          subtitle: Text(
-            convo.lastMessage.isEmpty
-                ? 'Chưa có tin nhắn'
-                : convo.lastMessage,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Phòng: $roomTitle',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style:
+                const TextStyle(fontSize: 12, color: Colors.grey),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                convo.lastMessage.isEmpty
+                    ? 'Chưa có tin nhắn'
+                    : convo.lastMessage,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
           ),
           trailing: Text(
             _formatTime(convo.lastMessageAt),

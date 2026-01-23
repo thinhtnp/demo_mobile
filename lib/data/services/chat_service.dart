@@ -8,15 +8,20 @@ class ChatService {
   CollectionReference get _conversationRef =>
       _firestore.collection('conversations');
 
+  CollectionReference get _notificationRef =>
+      _firestore.collection('notifications');
+
   // =====================================================
-  // 🔹 GET OR CREATE CONVERSATION (SAFE – NO DUPLICATE)
+  // 🔹 GET OR CREATE CONVERSATION (NO DUPLICATE)
   // =====================================================
   Future<String> getOrCreateConversation({
     required String roomId,
+    required String roomTitle,
     required String tenantId,
+    required String tenantName,
     required String landlordId,
+    required String landlordName,
   }) async {
-    // 🔎 TÌM conversation đã tồn tại
     final query = await _conversationRef
         .where('roomId', isEqualTo: roomId)
         .where('tenantId', isEqualTo: tenantId)
@@ -28,23 +33,25 @@ class ChatService {
       return query.docs.first.id;
     }
 
-    // ➕ CHƯA CÓ → TẠO MỚI
     final docRef = await _conversationRef.add({
       'roomId': roomId,
+      'roomTitle': roomTitle,
       'tenantId': tenantId,
+      'tenantName': tenantName,
       'landlordId': landlordId,
+      'landlordName': landlordName,
       'members': [tenantId, landlordId],
       'lastMessage': '',
       'lastSenderId': '',
-      'lastMessageAt': Timestamp.now(),
-      'createdAt': Timestamp.now(),
+      'lastMessageAt': FieldValue.serverTimestamp(),
+      'createdAt': FieldValue.serverTimestamp(),
     });
 
     return docRef.id;
   }
 
   // =====================================================
-  // 🔹 GET CONVERSATIONS FOR USER (TENANT + LANDLORD)
+  // 🔹 GET CONVERSATIONS FOR USER
   // =====================================================
   Stream<List<Conversation>> getConversationsForUser(String userId) {
     return _conversationRef
@@ -58,7 +65,7 @@ class ChatService {
   }
 
   // =====================================================
-  // 🔹 GET MESSAGES (REALTIME + HISTORY)
+  // 🔹 GET MESSAGES
   // =====================================================
   Stream<List<Message>> getMessages(String conversationId) {
     return _conversationRef
@@ -72,7 +79,7 @@ class ChatService {
   }
 
   // =====================================================
-  // 🔹 SEND MESSAGE
+  // 🔹 SEND MESSAGE (TEXT)
   // =====================================================
   Future<void> sendMessage({
     required String conversationId,
@@ -80,19 +87,80 @@ class ChatService {
     required String text,
   }) async {
     final convoRef = _conversationRef.doc(conversationId);
+    final convoSnap = await convoRef.get();
 
+    if (!convoSnap.exists) return;
+
+    final data = convoSnap.data() as Map<String, dynamic>;
+
+    final tenantId = data['tenantId'];
+    final tenantName = data['tenantName'] ?? '';
+    final landlordId = data['landlordId'];
+    final landlordName = data['landlordName'] ?? '';
+    final roomId = data['roomId'];
+    final roomTitle = data['roomTitle'] ?? '';
+
+    // =================================================
+    // ✅ KIỂM TRA: CÓ PHẢI TIN NHẮN ĐẦU TIÊN KHÔNG
+    // =================================================
+    final messagesSnap = await convoRef
+        .collection('messages')
+        .limit(1)
+        .get();
+
+    final isFirstMessage = messagesSnap.docs.isEmpty;
+
+    // =================================================
+    // ✅ NẾU LÀ TIN ĐẦU + NGƯỜI GỬI LÀ TENANT
+    // → GỬI TIN THÔNG TIN PHÒNG
+    // =================================================
+    if (isFirstMessage && senderId == tenantId) {
+      await convoRef.collection('messages').add({
+        'senderId': senderId,
+        'type': 'room',
+        'text': 'Thông tin phòng đang quan tâm',
+        'roomId': roomId,
+        'roomTitle': roomTitle,
+        'isRead': false,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    }
+
+    // =================================================
+    // 🔹 SEND TEXT MESSAGE
+    // =================================================
     await convoRef.collection('messages').add({
       'senderId': senderId,
       'text': text,
       'type': 'text',
       'isRead': false,
-      'createdAt': Timestamp.now(),
+      'createdAt': FieldValue.serverTimestamp(),
     });
 
     await convoRef.update({
       'lastMessage': text,
       'lastSenderId': senderId,
-      'lastMessageAt': Timestamp.now(),
+      'lastMessageAt': FieldValue.serverTimestamp(),
+    });
+
+    // =================================================
+    // 🔔 CREATE NOTIFICATION
+    // =================================================
+    final isSenderTenant = senderId == tenantId;
+    final receiverId = isSenderTenant ? landlordId : tenantId;
+    final senderName = isSenderTenant ? tenantName : landlordName;
+
+    await _notificationRef.add({
+      'receiverId': receiverId,
+      'senderId': senderId,
+      'senderName': senderName,
+      'roomId': roomId,
+      'roomTitle': roomTitle,
+      'conversationId': conversationId,
+      'message': text,
+      'type': 'chat',
+      'isRead': false,
+      'createdAt': FieldValue.serverTimestamp(),
     });
   }
 

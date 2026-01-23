@@ -2,27 +2,34 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 class Conversation {
   final String id;
-  final String roomId;
-  final String tenantId;
-  final String landlordId;
 
-  /// ✅ Danh sách userId tham gia chat (tenant + landlord)
+  // ================= ROOM =================
+  final String roomId;
+  final String roomTitle;
+
+  // ================= USERS =================
+  final String tenantId;
+  final String tenantName;
+
+  final String landlordId;
+  final String landlordName;
+
+  /// Danh sách userId tham gia chat
   final List<String> members;
 
-  /// Tin nhắn cuối
   final String lastMessage;
-
-  /// Người gửi tin cuối
   final String lastSenderId;
-
   final Timestamp lastMessageAt;
   final Timestamp createdAt;
 
   Conversation({
     required this.id,
     required this.roomId,
+    required this.roomTitle,
     required this.tenantId,
+    required this.tenantName,
     required this.landlordId,
+    required this.landlordName,
     required this.members,
     required this.lastMessage,
     required this.lastSenderId,
@@ -37,9 +44,15 @@ class Conversation {
     return Conversation(
       id: doc.id,
       roomId: data['roomId'] ?? '',
+      roomTitle: data['roomTitle'] ?? '',
       tenantId: data['tenantId'] ?? '',
+      tenantName: data['tenantName'] ?? '',
       landlordId: data['landlordId'] ?? '',
-      members: List<String>.from(data['members'] ?? []),
+      landlordName: data['landlordName'] ?? '',
+      members: (data['members'] as List<dynamic>?)
+          ?.map((e) => e.toString())
+          .toList() ??
+          [],
       lastMessage: data['lastMessage'] ?? '',
       lastSenderId: data['lastSenderId'] ?? '',
       lastMessageAt: data['lastMessageAt'] ?? Timestamp.now(),
@@ -51,8 +64,11 @@ class Conversation {
   Map<String, dynamic> toMap() {
     return {
       'roomId': roomId,
+      'roomTitle': roomTitle,
       'tenantId': tenantId,
+      'tenantName': tenantName,
       'landlordId': landlordId,
+      'landlordName': landlordName,
       'members': members,
       'lastMessage': lastMessage,
       'lastSenderId': lastSenderId,

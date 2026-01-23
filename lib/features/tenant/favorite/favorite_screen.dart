@@ -7,7 +7,6 @@ import '../room_detail/room_detail_screen.dart';
 import 'widgets/favorite_room_card.dart';
 
 class FavoriteScreen extends StatelessWidget {
-  // ❌ BỎ const
   FavoriteScreen({super.key});
 
   final FavoriteService _favoriteService = FavoriteService();

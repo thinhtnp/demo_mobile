@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
@@ -22,33 +23,40 @@ class AuthService {
     return result.user;
   }
 
-  // ================= GOOGLE LOGIN (THÊM) =================
+  // ================= GOOGLE LOGIN (FIX WEB + MOBILE) =================
   Future<User?> loginWithGoogle() async {
-    final GoogleSignIn googleSignIn = GoogleSignIn();
+    if (kIsWeb) {
+      // ===== WEB: DÙNG POPUP =====
+      final GoogleAuthProvider provider = GoogleAuthProvider();
+      provider.setCustomParameters({'prompt': 'select_account'});
 
-    // Người dùng chọn tài khoản Google
-    final GoogleSignInAccount? googleUser =
-    await googleSignIn.signIn();
+      final UserCredential result =
+      await _auth.signInWithPopup(provider);
 
-    // Người dùng bấm hủy
-    if (googleUser == null) return null;
+      return result.user;
+    } else {
+      // ===== ANDROID / IOS =====
+      final GoogleSignIn googleSignIn = GoogleSignIn();
 
-    // Lấy token
-    final GoogleSignInAuthentication googleAuth =
-    await googleUser.authentication;
+      final GoogleSignInAccount? googleUser =
+      await googleSignIn.signIn();
 
-    // Tạo credential cho Firebase
-    final AuthCredential credential =
-    GoogleAuthProvider.credential(
-      accessToken: googleAuth.accessToken,
-      idToken: googleAuth.idToken,
-    );
+      if (googleUser == null) return null;
 
-    // Đăng nhập Firebase
-    final UserCredential result =
-    await _auth.signInWithCredential(credential);
+      final GoogleSignInAuthentication googleAuth =
+      await googleUser.authentication;
 
-    return result.user;
+      final AuthCredential credential =
+      GoogleAuthProvider.credential(
+        accessToken: googleAuth.accessToken,
+        idToken: googleAuth.idToken,
+      );
+
+      final UserCredential result =
+      await _auth.signInWithCredential(credential);
+
+      return result.user;
+    }
   }
 
   // ================= CURRENT USER =================
@@ -57,7 +65,9 @@ class AuthService {
   // ================= LOGOUT =================
   Future<void> logout() async {
     try {
-      await GoogleSignIn().signOut(); // nếu login bằng Google
+      if (!kIsWeb) {
+        await GoogleSignIn().signOut();
+      }
     } catch (_) {}
     await _auth.signOut();
   }

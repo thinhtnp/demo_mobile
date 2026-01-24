@@ -51,7 +51,7 @@ class _RoomDetailScreenState extends State<RoomDetailScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('CHI TIẾT PHÒNG TRỌ'),
+        title: const Text('CHI TIẾT PHÒNG'),
         actions: [
           IconButton(
             icon: Icon(
@@ -65,13 +65,14 @@ class _RoomDetailScreenState extends State<RoomDetailScreen> {
       body: Stack(
         children: [
           SingleChildScrollView(
-            padding: const EdgeInsets.only(bottom: 90),
+            padding: const EdgeInsets.only(bottom: 100),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _imageSlider(images),
                 _roomInfo(),
                 _amenities(),
+                _description(),
                 _ownerInfo(),
                 const SizedBox(height: 16),
               ],
@@ -109,38 +110,45 @@ class _RoomDetailScreenState extends State<RoomDetailScreen> {
             ),
           ),
         ),
-        _arrow(left: true),
-        _arrow(left: false),
+        _arrow(left: true, onTap: _prevImage),
+        _arrow(left: false, onTap: _nextImage),
       ],
     );
   }
 
-  Widget _arrow({required bool left}) {
+  Widget _arrow({required bool left, required VoidCallback onTap}) {
     return Positioned(
+      top: 110,
       left: left ? 8 : null,
       right: left ? null : 8,
-      top: 110,
       child: CircleAvatar(
+        radius: 20,
         backgroundColor: Colors.black45,
         child: IconButton(
           icon: Icon(
             left ? Icons.chevron_left : Icons.chevron_right,
             color: Colors.white,
+            size: 26,
           ),
-          onPressed: () {
-            if (!_pageCtrl.hasClients) return;
-            left
-                ? _pageCtrl.previousPage(
-              duration: const Duration(milliseconds: 300),
-              curve: Curves.ease,
-            )
-                : _pageCtrl.nextPage(
-              duration: const Duration(milliseconds: 300),
-              curve: Curves.ease,
-            );
-          },
+          onPressed: onTap,
         ),
       ),
+    );
+  }
+
+  void _prevImage() {
+    if (!_pageCtrl.hasClients) return;
+    _pageCtrl.previousPage(
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeOut,
+    );
+  }
+
+  void _nextImage() {
+    if (!_pageCtrl.hasClients) return;
+    _pageCtrl.nextPage(
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeOut,
     );
   }
 
@@ -153,26 +161,39 @@ class _RoomDetailScreenState extends State<RoomDetailScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(r.title,
-              style:
-              const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 6),
           Text(
-            'Giá: ${r.price}đ / tháng',
-            style: const TextStyle(
-                color: Colors.red,
-                fontSize: 16,
-                fontWeight: FontWeight.bold),
+            r.title,
+            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
           ),
-          const SizedBox(height: 6),
-          _info(Icons.location_on, r.address),
+          const SizedBox(height: 8),
+          Text(
+            '${r.price} đ / tháng',
+            style: const TextStyle(
+              color: Colors.red,
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 10),
+
+          // ĐỊA CHỈ CHI TIẾT
+          _info(
+            Icons.location_on,
+            r.address.isNotEmpty
+                ? r.address
+                : 'Chưa có địa chỉ chi tiết',
+          ),
+          Padding(
+            padding: const EdgeInsets.only(left: 24, top: 2),
+            child: Text(
+              _fullAddress(r),
+              style: const TextStyle(color: Colors.grey, fontSize: 13),
+            ),
+          ),
+
+          const SizedBox(height: 8),
           _info(Icons.square_foot, '${r.area} m²'),
           _info(Icons.home, r.type),
-          const SizedBox(height: 12),
-          const Text('MÔ TẢ PHÒNG',
-              style: TextStyle(fontWeight: FontWeight.bold)),
-          const SizedBox(height: 6),
-          Text(r.description.isEmpty ? 'Chưa có mô tả' : r.description),
         ],
       ),
     );
@@ -180,7 +201,7 @@ class _RoomDetailScreenState extends State<RoomDetailScreen> {
 
   Widget _info(IconData icon, String text) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
+      padding: const EdgeInsets.only(bottom: 6),
       child: Row(
         children: [
           Icon(icon, size: 18, color: Colors.grey),
@@ -200,9 +221,26 @@ class _RoomDetailScreenState extends State<RoomDetailScreen> {
       child: Wrap(
         spacing: 8,
         runSpacing: 8,
-        children: widget.room.amenities
-            .map((a) => Chip(label: Text(a)))
-            .toList(),
+        children:
+        widget.room.amenities.map((a) => Chip(label: Text(a))).toList(),
+      ),
+    );
+  }
+
+  // ================= DESCRIPTION =================
+  Widget _description() {
+    final desc = widget.room.description.trim();
+
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('MÔ TẢ PHÒNG',
+              style: TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 6),
+          Text(desc.isEmpty ? 'Chưa có mô tả' : desc),
+        ],
       ),
     );
   }
@@ -216,12 +254,40 @@ class _RoomDetailScreenState extends State<RoomDetailScreen> {
           .get(),
       builder: (_, snap) {
         if (!snap.hasData) return const SizedBox();
+
         final d = snap.data!.data() as Map<String, dynamic>;
 
-        return ListTile(
-          leading: const CircleAvatar(child: Icon(Icons.person)),
-          title: Text(d['name'] ?? 'Chủ trọ'),
-          subtitle: Text(d['phone'] ?? ''),
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Column(
+            children: [
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const CircleAvatar(child: Icon(Icons.person)),
+                title: Text(d['name'] ?? 'Chủ trọ'),
+                trailing: IconButton(
+                  icon: Icon(
+                    showOwnerDetail
+                        ? Icons.expand_less
+                        : Icons.expand_more,
+                  ),
+                  onPressed: () =>
+                      setState(() => showOwnerDetail = !showOwnerDetail),
+                ),
+              ),
+              if (showOwnerDetail)
+                Padding(
+                  padding: const EdgeInsets.only(left: 56, bottom: 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (d['phone'] != null) Text('📞 ${d['phone']}'),
+                      if (d['email'] != null) Text('✉ ${d['email']}'),
+                    ],
+                  ),
+                ),
+            ],
+          ),
         );
       },
     );
@@ -233,30 +299,50 @@ class _RoomDetailScreenState extends State<RoomDetailScreen> {
       bottom: 0,
       left: 0,
       right: 0,
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        color: Colors.yellow,
-        child: Row(
-          children: [
-            Expanded(
-              child: ElevatedButton.icon(
-                icon: const Icon(Icons.phone),
-                label: const Text('GỌI NGAY'),
-                onPressed: _callOwner,
+      child: SafeArea(
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            boxShadow: [
+              BoxShadow(color: Colors.black12, blurRadius: 8),
+            ],
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: ElevatedButton.icon(
+                  icon: const Icon(Icons.phone),
+                  label: const Text('GỌI NGAY'),
+                  onPressed: _callOwner,
+                ),
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: ElevatedButton.icon(
-                icon: const Icon(Icons.chat),
-                label: const Text('NHẮN TIN'),
-                onPressed: _chatWithOwner,
+              const SizedBox(width: 12),
+              Expanded(
+                child: ElevatedButton.icon(
+                  icon: const Icon(Icons.chat),
+                  label: const Text('NHẮN TIN'),
+                  onPressed: _chatWithOwner,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
+  }
+
+  // ================= ADDRESS =================
+  String _fullAddress(Room r) {
+    final ward = r.ward?['name'];
+    final district = r.districtData?['name'] ?? r.district;
+    final province = r.province?['name'] ?? r.city;
+
+    return [
+      if (ward != null && ward.isNotEmpty) ward,
+      if (district.isNotEmpty) district,
+      if (province.isNotEmpty) province,
+    ].join(', ');
   }
 
   // ================= CHAT =================
@@ -264,22 +350,19 @@ class _RoomDetailScreenState extends State<RoomDetailScreen> {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
 
-    // ===== TENANT =====
     final tenantSnap = await FirebaseFirestore.instance
         .collection('users')
         .doc(user.uid)
         .get();
     final tenantName = tenantSnap.data()?['name'] ?? 'Người thuê';
 
-    // ===== LANDLORD =====
     final landlordSnap = await FirebaseFirestore.instance
         .collection('users')
         .doc(widget.room.ownerId)
         .get();
     final landlordName = landlordSnap.data()?['name'] ?? 'Chủ trọ';
 
-    final conversationId =
-    await _chatService.getOrCreateConversation(
+    final conversationId = await _chatService.getOrCreateConversation(
       roomId: widget.room.id,
       roomTitle: widget.room.title,
       tenantId: user.uid,
@@ -318,6 +401,11 @@ class _RoomDetailScreenState extends State<RoomDetailScreen> {
     if (phone == null || phone.toString().isEmpty) return;
 
     final uri = Uri.parse('tel:$phone');
-    if (await canLaunchUrl(uri)) await launchUrl(uri);
+
+    // ⭐ MỞ APP GỌI ĐIỆN MẶC ĐỊNH
+    await launchUrl(
+      uri,
+      mode: LaunchMode.externalApplication,
+    );
   }
 }

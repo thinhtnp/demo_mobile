@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../manage_room/my_rooms_screen.dart';
 import '../add_room/add_room_screen.dart';
+import '../notification/notification_screen.dart';
 
 class LandlordHomeScreen extends StatelessWidget {
   final VoidCallback onGoToChat;
@@ -14,9 +16,46 @@ class LandlordHomeScreen extends StatelessWidget {
     this.onGoToNotification,
   });
 
+  // ================= STREAM COUNT =================
+  Stream<int> _countRooms(String uid) {
+    return FirebaseFirestore.instance
+        .collection('rooms')
+        .where('ownerId', isEqualTo: uid)
+        .snapshots()
+        .map((s) => s.docs.length);
+  }
+
+  Stream<int> _countAvailableRooms(String uid) {
+    return FirebaseFirestore.instance
+        .collection('rooms')
+        .where('ownerId', isEqualTo: uid)
+        .where('status', isEqualTo: 'available')
+        .snapshots()
+        .map((s) => s.docs.length);
+  }
+
+  Stream<int> _countUnreadMessages(String uid) {
+    return FirebaseFirestore.instance
+        .collection('conversations')
+        .where('landlordId', isEqualTo: uid)
+        .where('landlordUnread', isEqualTo: true)
+        .snapshots()
+        .map((s) => s.docs.length);
+  }
+
+  Stream<int> _countNotifications(String uid) {
+    return FirebaseFirestore.instance
+        .collection('notifications')
+        .where('receiverId', isEqualTo: uid)
+        .where('isRead', isEqualTo: false)
+        .snapshots()
+        .map((s) => s.docs.length);
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return const SizedBox();
 
     return Scaffold(
       backgroundColor: const Color(0xFFF7F8FA),
@@ -34,29 +73,33 @@ class LandlordHomeScreen extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // ================= HEADER =================
             _header(user),
-
             const SizedBox(height: 20),
 
-            // ================= STATISTICS =================
+            // ===== PHÒNG =====
             Row(
-              children: const [
+              children: [
                 Expanded(
-                  child: _StatCard(
-                    title: 'Phòng đã đăng',
-                    value: '--',
-                    icon: Icons.home_work,
-                    color: Colors.blue,
+                  child: StreamBuilder<int>(
+                    stream: _countRooms(user.uid),
+                    builder: (_, s) => _StatCard(
+                      title: 'Phòng đã đăng',
+                      value: '${s.data ?? 0}',
+                      icon: Icons.home_work,
+                      color: Colors.blue,
+                    ),
                   ),
                 ),
-                SizedBox(width: 12),
+                const SizedBox(width: 12),
                 Expanded(
-                  child: _StatCard(
-                    title: 'Còn trống',
-                    value: '--',
-                    icon: Icons.check_circle,
-                    color: Colors.green,
+                  child: StreamBuilder<int>(
+                    stream: _countAvailableRooms(user.uid),
+                    builder: (_, s) => _StatCard(
+                      title: 'Còn trống',
+                      value: '${s.data ?? 0}',
+                      icon: Icons.check_circle,
+                      color: Colors.green,
+                    ),
                   ),
                 ),
               ],
@@ -64,23 +107,30 @@ class LandlordHomeScreen extends StatelessWidget {
 
             const SizedBox(height: 20),
 
+            // ===== CHAT + NOTI =====
             Row(
-              children: const [
+              children: [
                 Expanded(
-                  child: _StatCard(
-                    title: 'Tin nhắn',
-                    value: '--',
-                    icon: Icons.chat,
-                    color: Colors.orange,
+                  child: StreamBuilder<int>(
+                    stream: _countUnreadMessages(user.uid),
+                    builder: (_, s) => _StatCard(
+                      title: 'Tin nhắn',
+                      value: '${s.data ?? 0}',
+                      icon: Icons.chat,
+                      color: Colors.orange,
+                    ),
                   ),
                 ),
-                SizedBox(width: 12),
+                const SizedBox(width: 12),
                 Expanded(
-                  child: _StatCard(
-                    title: 'Thông báo',
-                    value: '--',
-                    icon: Icons.notifications,
-                    color: Colors.red,
+                  child: StreamBuilder<int>(
+                    stream: _countNotifications(user.uid),
+                    builder: (_, s) => _StatCard(
+                      title: 'Thông báo',
+                      value: '${s.data ?? 0}',
+                      icon: Icons.notifications,
+                      color: Colors.red,
+                    ),
                   ),
                 ),
               ],
@@ -91,10 +141,7 @@ class LandlordHomeScreen extends StatelessWidget {
             // ================= QUICK ACTION =================
             const Text(
               'Thao tác nhanh',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-              ),
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 12),
 
@@ -142,7 +189,18 @@ class LandlordHomeScreen extends StatelessWidget {
                   icon: Icons.notifications_none,
                   title: 'Thông báo',
                   subtitle: 'Tin mới',
-                  onTap: onGoToNotification ?? () {},
+                  onTap: () {
+                    if (onGoToNotification != null) {
+                      onGoToNotification!();
+                    } else {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const NotificationScreen(),
+                        ),
+                      );
+                    }
+                  },
                 ),
               ],
             ),
@@ -153,50 +211,48 @@ class LandlordHomeScreen extends StatelessWidget {
   }
 
   // ================= HEADER =================
-  Widget _header(User? user) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.orange,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Row(
-        children: [
-          const CircleAvatar(
-            radius: 28,
-            backgroundColor: Colors.white,
-            child: Icon(
-              Icons.person,
-              size: 30,
-              color: Colors.orange,
-            ),
+  Widget _header(User user) {
+    return FutureBuilder<DocumentSnapshot>(
+      future: FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .get(),
+      builder: (_, snap) {
+        final name = snap.data?.get('name') ?? 'Chủ trọ';
+
+        return Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Colors.orange,
+            borderRadius: BorderRadius.circular(16),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Xin chào 👋',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 14,
+          child: Row(
+            children: [
+              const CircleAvatar(
+                radius: 28,
+                backgroundColor: Colors.white,
+                child: Icon(Icons.person, size: 30, color: Colors.orange),
+              ),
+              const SizedBox(width: 12),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Xin chào 👋',
+                      style: TextStyle(color: Colors.white70)),
+                  Text(
+                    name,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  user?.email ?? '',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 15,
-                  ),
-                ),
-              ],
-            ),
+                ],
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
@@ -221,7 +277,7 @@ class _StatCard extends StatelessWidget {
       elevation: 2,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 12),
+        padding: const EdgeInsets.symmetric(vertical: 18),
         child: Column(
           children: [
             CircleAvatar(
@@ -236,11 +292,7 @@ class _StatCard extends StatelessWidget {
                 fontWeight: FontWeight.bold,
               ),
             ),
-            const SizedBox(height: 4),
-            Text(
-              title,
-              style: const TextStyle(color: Colors.grey),
-            ),
+            Text(title, style: const TextStyle(color: Colors.grey)),
           ],
         ),
       ),
@@ -282,20 +334,11 @@ class _QuickActionCard extends StatelessWidget {
                 child: Icon(icon, color: Colors.orange),
               ),
               const SizedBox(height: 10),
-              Text(
-                title,
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 4),
+              Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
               Text(
                 subtitle,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: Colors.grey,
-                ),
+                style: const TextStyle(fontSize: 12, color: Colors.grey),
               ),
             ],
           ),

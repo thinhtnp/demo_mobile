@@ -58,67 +58,122 @@ class NotificationScreen extends StatelessWidget {
               final isRead = data['isRead'] ?? false;
               final createdAt = data['createdAt'] as Timestamp;
 
-              return ListTile(
-                leading: CircleAvatar(
-                  backgroundColor: isRead
-                      ? Colors.grey.shade300
-                      : Colors.orange.shade100,
-                  child: Icon(
-                    Icons.chat,
-                    color: isRead ? Colors.grey : Colors.orange,
-                  ),
+              return Dismissible(
+                key: ValueKey(doc.id),
+                direction: DismissDirection.endToStart,
+
+                // ================= BACKGROUND =================
+                background: Container(
+                  alignment: Alignment.centerRight,
+                  padding: const EdgeInsets.only(right: 20),
+                  color: Colors.red,
+                  child: const Icon(Icons.delete, color: Colors.white),
                 ),
 
-                // ✅ TIÊU ĐỀ
-                title: Text(
-                  senderName,
-                  style: TextStyle(
-                    fontWeight:
-                    isRead ? FontWeight.normal : FontWeight.bold,
-                  ),
-                ),
-
-                // ✅ NỘI DUNG
-                subtitle: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Phòng: $roomTitle',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: Colors.grey,
+                // ================= CONFIRM DELETE =================
+                confirmDismiss: (_) async {
+                  return await showDialog<bool>(
+                    context: context,
+                    builder: (_) => AlertDialog(
+                      title: const Text('Xác nhận xoá'),
+                      content: const Text(
+                        'Bạn có chắc chắn muốn xoá thông báo này không?',
                       ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      message,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-
-                trailing: Text(
-                  _formatTime(createdAt),
-                  style: const TextStyle(fontSize: 12),
-                ),
-
-                onTap: () async {
-                  // ✅ MARK NOTIFICATION AS READ
-                  await doc.reference.update({'isRead': true});
-
-                  if (conversationId == null) return;
-
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => ChatScreen(
-                        conversationId: conversationId,
-                        otherUserId: '', // đã xử lý trong ChatScreen
-                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(context, false),
+                          child: const Text('Huỷ'),
+                        ),
+                        ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.red,
+                          ),
+                          onPressed: () => Navigator.pop(context, true),
+                          child: const Text(
+                            'Xoá',
+                            style: TextStyle(color: Colors.white),
+                          ),
+                        ),
+                      ],
                     ),
                   );
                 },
+
+                // ================= DELETE =================
+                onDismissed: (_) async {
+                  await FirebaseFirestore.instance
+                      .collection('notifications')
+                      .doc(doc.id)
+                      .delete();
+
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Đã xoá thông báo'),
+                      duration: Duration(seconds: 1),
+                    ),
+                  );
+                },
+
+                // ================= CONTENT =================
+                child: ListTile(
+                  leading: CircleAvatar(
+                    backgroundColor: isRead
+                        ? Colors.grey.shade300
+                        : Colors.orange.shade100,
+                    child: Icon(
+                      Icons.chat,
+                      color: isRead ? Colors.grey : Colors.orange,
+                    ),
+                  ),
+
+                  title: Text(
+                    senderName,
+                    style: TextStyle(
+                      fontWeight:
+                      isRead ? FontWeight.normal : FontWeight.bold,
+                    ),
+                  ),
+
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Phòng: $roomTitle',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Colors.grey,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        message,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+
+                  trailing: Text(
+                    _formatTime(createdAt),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+
+                  onTap: () async {
+                    await doc.reference.update({'isRead': true});
+
+                    if (conversationId == null) return;
+
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => ChatScreen(
+                          conversationId: conversationId,
+                          otherUserId: '',
+                        ),
+                      ),
+                    );
+                  },
+                ),
               );
             },
           );

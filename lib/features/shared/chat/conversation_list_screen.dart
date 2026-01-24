@@ -49,18 +49,43 @@ class ConversationListScreen extends StatelessWidget {
               final convo = conversations[index];
 
               final isLandlord = convo.landlordId == currentUserId;
-
               final otherUserId =
               isLandlord ? convo.tenantId : convo.landlordId;
-
               final otherUserName =
               isLandlord ? convo.tenantName : convo.landlordName;
 
-              return _conversationTile(
-                context,
-                convo,
-                otherUserId,
-                otherUserName,
+              // ================= SWIPE TO DELETE =================
+              return Dismissible(
+                key: ValueKey(convo.id),
+                direction: DismissDirection.endToStart,
+                confirmDismiss: (_) async {
+                  return await _confirmDelete(context);
+                },
+                onDismissed: (_) async {
+                  await _chatService.deleteConversation(convo.id);
+
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Đã xoá cuộc trò chuyện'),
+                      duration: Duration(seconds: 1),
+                    ),
+                  );
+                },
+                background: Container(
+                  alignment: Alignment.centerRight,
+                  padding: const EdgeInsets.only(right: 20),
+                  color: Colors.red,
+                  child: const Icon(
+                    Icons.delete,
+                    color: Colors.white,
+                  ),
+                ),
+                child: _conversationTile(
+                  context,
+                  convo,
+                  otherUserId,
+                  otherUserName,
+                ),
               );
             },
           );
@@ -137,8 +162,10 @@ class ConversationListScreen extends StatelessWidget {
                 'Phòng: $roomTitle',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style:
-                const TextStyle(fontSize: 12, color: Colors.grey),
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: Colors.grey,
+                ),
               ),
               const SizedBox(height: 2),
               Text(
@@ -168,6 +195,34 @@ class ConversationListScreen extends StatelessWidget {
         );
       },
     );
+  }
+
+  // ================= CONFIRM DELETE =================
+  Future<bool> _confirmDelete(BuildContext context) async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Xoá cuộc trò chuyện'),
+        content: const Text(
+          'Bạn có chắc chắn muốn xoá cuộc trò chuyện này không?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Huỷ'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text(
+              'Xoá',
+              style: TextStyle(color: Colors.red),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    return result ?? false;
   }
 
   String _formatTime(Timestamp timestamp) {

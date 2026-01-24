@@ -3,7 +3,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../../data/models/room_model.dart';
+import '../../../data/models/location_model.dart';
 import '../../../data/services/room_service.dart';
+import '../../../data/services/location_service.dart';
 
 class AddRoomScreen extends StatefulWidget {
   const AddRoomScreen({super.key});
@@ -15,35 +17,27 @@ class AddRoomScreen extends StatefulWidget {
 class _AddRoomScreenState extends State<AddRoomScreen> {
   final _formKey = GlobalKey<FormState>();
   final RoomService _roomService = RoomService();
+  final LocationService _locationService = LocationService();
 
   // ================= CONTROLLERS =================
   final _titleCtrl = TextEditingController();
   final _priceCtrl = TextEditingController();
   final _areaCtrl = TextEditingController();
-  final _addressCtrl = TextEditingController();
+  final _addressCtrl = TextEditingController(); // địa chỉ chi tiết
   final _descriptionCtrl = TextEditingController();
   final _coverImageCtrl = TextEditingController();
   final _detailImageCtrl = TextEditingController();
-  final _customCityCtrl = TextEditingController();
-  final _customDistrictCtrl = TextEditingController();
 
-  // ================= DATA =================
-  final List<String> _cities = [
-    'Hồ Chí Minh',
-    'Hà Nội',
-    'Đà Nẵng',
-    'Cần Thơ',
-    'Khác...',
-  ];
+  // ================= LOCATION DATA (API) =================
+  List<LocationModel> _provinces = [];
+  List<LocationModel> _districts = [];
+  List<LocationModel> _wards = [];
 
-  final List<String> _districts = [
-    'Quận 1',
-    'Quận 3',
-    'Quận 7',
-    'Thủ Đức',
-    'Khác...',
-  ];
+  LocationModel? _selectedProvince;
+  LocationModel? _selectedDistrict;
+  LocationModel? _selectedWard;
 
+  // ================= OTHER DATA =================
   final List<String> _roomTypes = [
     'Phòng trọ',
     'Căn hộ',
@@ -63,14 +57,52 @@ class _AddRoomScreenState extends State<AddRoomScreen> {
     'Máy giặt',
   ];
 
-  String _selectedCity = 'Hồ Chí Minh';
-  String _selectedDistrict = 'Quận 1';
   String _roomType = 'Phòng trọ';
-
   final List<String> _amenities = [];
   final List<String> _detailImages = [];
 
   bool _loading = false;
+  bool _loadingLocation = false;
+
+  // ================= INIT =================
+  @override
+  void initState() {
+    super.initState();
+    _loadProvinces();
+  }
+
+  Future<void> _loadProvinces() async {
+    setState(() => _loadingLocation = true);
+    try {
+      _provinces = await _locationService.getProvinces();
+    } finally {
+      if (mounted) setState(() => _loadingLocation = false);
+    }
+  }
+
+  Future<void> _onProvinceChanged(LocationModel p) async {
+    setState(() {
+      _selectedProvince = p;
+      _selectedDistrict = null;
+      _selectedWard = null;
+      _districts = [];
+      _wards = [];
+    });
+
+    final districts = await _locationService.getDistricts(p.code);
+    if (mounted) setState(() => _districts = districts);
+  }
+
+  Future<void> _onDistrictChanged(LocationModel d) async {
+    setState(() {
+      _selectedDistrict = d;
+      _selectedWard = null;
+      _wards = [];
+    });
+
+    final wards = await _locationService.getWards(d.code);
+    if (mounted) setState(() => _wards = wards);
+  }
 
   // ================= ADD IMAGE =================
   void _addDetailImage() {
@@ -86,15 +118,17 @@ class _AddRoomScreenState extends State<AddRoomScreen> {
   // ================= SUBMIT =================
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+    if (_selectedProvince == null ||
+        _selectedDistrict == null ||
+        _selectedWard == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Vui lòng chọn đầy đủ Tỉnh / Quận / Xã')),
+      );
+      return;
+    }
 
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
-
-    final city =
-    _selectedCity == 'Khác...' ? _customCityCtrl.text.trim() : _selectedCity;
-    final district = _selectedDistrict == 'Khác...'
-        ? _customDistrictCtrl.text.trim()
-        : _selectedDistrict;
 
     setState(() => _loading = true);
 
@@ -105,13 +139,21 @@ class _AddRoomScreenState extends State<AddRoomScreen> {
         price: int.parse(_priceCtrl.text),
         area: int.parse(_areaCtrl.text),
         address: _addressCtrl.text.trim(),
-        city: city,
-        district: district,
+
+        // ===== backward compatible =====
+        city: _selectedProvince!.name,
+        district: _selectedDistrict!.name,
+
+        // ===== location chuẩn =====
+        province: _selectedProvince!.toMap(),
+        districtData: _selectedDistrict!.toMap(),
+        ward: _selectedWard!.toMap(),
+
         type: _roomType,
         description: _descriptionCtrl.text.trim(),
         coverImage: _coverImageCtrl.text.trim(),
         images: _detailImages,
-        amenities: _amenities, // ⭐ RẤT QUAN TRỌNG CHO FILTER
+        amenities: _amenities,
         ownerId: user.uid,
         status: 'available',
         createdAt: Timestamp.now(),
@@ -140,30 +182,34 @@ class _AddRoomScreenState extends State<AddRoomScreen> {
               _field(_titleCtrl, 'Tiêu đề', required: true),
               _number(_priceCtrl, 'Giá (VNĐ)'),
               _number(_areaCtrl, 'Diện tích (m²)'),
-              _field(_addressCtrl, 'Địa chỉ'),
+              _field(_addressCtrl, 'Địa chỉ chi tiết'),
 
-              // ===== CITY =====
-              _dropdown(
-                'Thành phố',
-                _selectedCity,
-                _cities,
-                    (v) => setState(() => _selectedCity = v),
+              // ===== PROVINCE =====
+              _dropdownLocation(
+                label: 'Tỉnh / Thành phố',
+                value: _selectedProvince,
+                items: _provinces,
+                onChanged: _onProvinceChanged,
               ),
-              if (_selectedCity == 'Khác...')
-                _field(_customCityCtrl, 'Nhập thành phố'),
 
               // ===== DISTRICT =====
-              _dropdown(
-                'Quận / Huyện',
-                _selectedDistrict,
-                _districts,
-                    (v) => setState(() => _selectedDistrict = v),
+              _dropdownLocation(
+                label: 'Quận / Huyện',
+                value: _selectedDistrict,
+                items: _districts,
+                onChanged: _onDistrictChanged,
               ),
-              if (_selectedDistrict == 'Khác...')
-                _field(_customDistrictCtrl, 'Nhập quận / huyện'),
+
+              // ===== WARD =====
+              _dropdownLocation(
+                label: 'Xã / Phường',
+                value: _selectedWard,
+                items: _wards,
+                onChanged: (v) => setState(() => _selectedWard = v),
+              ),
 
               // ===== ROOM TYPE =====
-              _dropdown(
+              _dropdownString(
                 'Loại phòng',
                 _roomType,
                 _roomTypes,
@@ -204,9 +250,7 @@ class _AddRoomScreenState extends State<AddRoomScreen> {
               // ===== DETAIL IMAGES =====
               Row(
                 children: [
-                  Expanded(
-                    child: _field(_detailImageCtrl, 'URL ảnh chi tiết'),
-                  ),
+                  Expanded(child: _field(_detailImageCtrl, 'URL ảnh chi tiết')),
                   IconButton(
                     icon: const Icon(Icons.add_circle),
                     onPressed: _addDetailImage,
@@ -267,7 +311,7 @@ class _AddRoomScreenState extends State<AddRoomScreen> {
     );
   }
 
-  Widget _dropdown(
+  Widget _dropdownString(
       String label,
       String value,
       List<String> items,
@@ -279,6 +323,27 @@ class _AddRoomScreenState extends State<AddRoomScreen> {
       items:
       items.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
       onChanged: (v) => onChanged(v!),
+    );
+  }
+
+  Widget _dropdownLocation({
+    required String label,
+    required LocationModel? value,
+    required List<LocationModel> items,
+    required Function(LocationModel) onChanged,
+  }) {
+    return DropdownButtonFormField<LocationModel>(
+      value: value,
+      decoration: InputDecoration(labelText: label),
+      items: items
+          .map(
+            (e) => DropdownMenuItem<LocationModel>(
+          value: e,
+          child: Text(e.name),
+        ),
+      )
+          .toList(),
+      onChanged: items.isEmpty ? null : (v) => onChanged(v!),
     );
   }
 }

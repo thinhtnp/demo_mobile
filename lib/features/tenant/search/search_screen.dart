@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../../data/models/room_model.dart';
+import '../../../data/models/location_model.dart';
+import '../../../data/services/location_service.dart';
 import '../room_detail/room_detail_screen.dart';
 
 class SearchScreen extends StatefulWidget {
@@ -12,31 +14,34 @@ class SearchScreen extends StatefulWidget {
 }
 
 class _SearchScreenState extends State<SearchScreen> {
-  // ================= FILTER STATE =================
-  String selectedCity = 'Tất cả';
-  String selectedType = 'Tất cả';
-  String district = '';
+  // ================= LOCATION (API) =================
+  final LocationService _locationService = LocationService();
 
+  List<LocationModel> _provinces = [];
+  List<LocationModel> _districts = [];
+  List<LocationModel> _wards = [];
+
+  LocationModel? selectedProvince;
+  LocationModel? selectedDistrict;
+  LocationModel? selectedWard;
+
+  // ================= FILTER STATE =================
+  String selectedType = 'Tất cả';
   int? minPrice;
   int? maxPrice;
-
   final Set<String> selectedAmenities = {};
 
+  bool _loadingLocation = false;
   bool _submitted = false;
+  Query? _searchQuery;
 
   // ================= DATA =================
-  final List<String> cities = [
-    'Tất cả',
-    'Hồ Chí Minh',
-    'Hà Nội',
-    'Đà Nẵng',
-  ];
-
   final List<String> types = [
     'Tất cả',
     'Phòng trọ',
     'Căn hộ',
     'Nhà nguyên căn',
+    'Khác',
   ];
 
   final List<Map<String, dynamic>> priceRanges = [
@@ -63,6 +68,84 @@ class _SearchScreenState extends State<SearchScreen> {
     'Máy giặt',
   ];
 
+  @override
+  void initState() {
+    super.initState();
+    _loadProvinces();
+  }
+
+  void _resetResult() {
+    _submitted = false;
+  }
+
+  Future<void> _loadProvinces() async {
+    setState(() => _loadingLocation = true);
+    try {
+      _provinces = await _locationService.getProvinces();
+    } finally {
+      if (mounted) setState(() => _loadingLocation = false);
+    }
+  }
+
+  Future<void> _onProvinceChanged(LocationModel p) async {
+    setState(() {
+      selectedProvince = p;
+      selectedDistrict = null;
+      selectedWard = null;
+      _districts = [];
+      _wards = [];
+      _resetResult();
+    });
+
+    final d = await _locationService.getDistricts(p.code);
+    if (mounted) setState(() => _districts = d);
+  }
+
+  Future<void> _onDistrictChanged(LocationModel d) async {
+    setState(() {
+      selectedDistrict = d;
+      selectedWard = null;
+      _wards = [];
+      _resetResult();
+    });
+
+    final w = await _locationService.getWards(d.code);
+    if (mounted) setState(() => _wards = w);
+  }
+
+  // ================= BUILD QUERY =================
+  void _onSearch() {
+    Query query = FirebaseFirestore.instance
+        .collection('rooms')
+        .where('status', isEqualTo: 'available');
+
+    if (selectedProvince != null) {
+      query = query.where(
+        'province.code',
+        isEqualTo: selectedProvince!.code,
+      );
+    }
+
+    if (selectedDistrict != null) {
+      query = query.where(
+        'districtData.code',
+        isEqualTo: selectedDistrict!.code,
+      );
+    }
+
+    if (selectedWard != null) {
+      query = query.where(
+        'ward.code',
+        isEqualTo: selectedWard!.code,
+      );
+    }
+
+    setState(() {
+      _searchQuery = query;
+      _submitted = true;
+    });
+  }
+
   // ================= UI =================
   @override
   Widget build(BuildContext context) {
@@ -80,7 +163,6 @@ class _SearchScreenState extends State<SearchScreen> {
     );
   }
 
-  // ================= HEADER =================
   Widget _header() {
     return Container(
       width: double.infinity,
@@ -89,122 +171,149 @@ class _SearchScreenState extends State<SearchScreen> {
       child: const Center(
         child: Text(
           'TÌM CHỌN LỌC',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-          ),
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
         ),
       ),
     );
   }
 
-  // ================= BODY =================
   Widget _body() {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _dropdown(
-            label: 'Tỉnh/Thành phố',
-            value: selectedCity,
-            items: cities,
-            onChanged: (v) => setState(() => selectedCity = v),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        _dropdownLocation(
+          label: 'Tỉnh / Thành phố',
+          value: selectedProvince,
+          items: _provinces,
+          onChanged: _onProvinceChanged,
+        ),
+        const SizedBox(height: 12),
+        _dropdownLocation(
+          label: 'Quận / Huyện',
+          value: selectedDistrict,
+          items: _districts,
+          onChanged: _onDistrictChanged,
+        ),
+        const SizedBox(height: 12),
+        _dropdownLocation(
+          label: 'Xã / Phường',
+          value: selectedWard,
+          items: _wards,
+          onChanged: (v) {
+            setState(() {
+              selectedWard = v;
+              _resetResult();
+            });
+          },
+        ),
+        const SizedBox(height: 12),
+        _dropdownString(
+          label: 'Loại phòng',
+          value: selectedType,
+          items: types,
+          onChanged: (v) {
+            setState(() {
+              selectedType = v;
+              _resetResult();
+            });
+          },
+        ),
+
+        const SizedBox(height: 24),
+        const Text('GIÁ PHÒNG', style: _sectionStyle),
+        const SizedBox(height: 12),
+
+        GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate:
+          const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 3,
+            childAspectRatio: 2.8,
+            crossAxisSpacing: 8,
+            mainAxisSpacing: 8,
           ),
+          itemCount: priceRanges.length,
+          itemBuilder: (_, i) {
+            final p = priceRanges[i];
+            final selected =
+                minPrice == p['min'] && maxPrice == p['max'];
 
-          const SizedBox(height: 12),
+            return ChoiceChip(
+              label: Text(p['label']),
+              selected: selected,
+              onSelected: (_) {
+                setState(() {
+                  minPrice = p['min'];
+                  maxPrice = p['max'];
+                  _resetResult();
+                });
+              },
+              selectedColor: Colors.orange.shade200,
+            );
+          },
+        ),
 
-          _textInput(
-            label: 'Quận/Huyện',
-            hint: 'Nhập quận/huyện...',
-            onChanged: (v) => district = v.trim().toLowerCase(),
+        const SizedBox(height: 24),
+        const Text('TIỆN ÍCH KHÁC', style: _sectionStyle),
+        const SizedBox(height: 12),
+
+        GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate:
+          const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 3,
+            childAspectRatio: 3,
+            crossAxisSpacing: 8,
+            mainAxisSpacing: 8,
           ),
+          itemCount: amenities.length,
+          itemBuilder: (_, i) {
+            final a = amenities[i];
+            final selected = selectedAmenities.contains(a);
 
-          const SizedBox(height: 12),
+            return FilterChip(
+              label: Text(a),
+              selected: selected,
+              onSelected: (v) {
+                setState(() {
+                  v
+                      ? selectedAmenities.add(a)
+                      : selectedAmenities.remove(a);
+                  _resetResult();
+                });
+              },
+              selectedColor: Colors.orange.shade200,
+            );
+          },
+        ),
 
-          _dropdown(
-            label: 'Loại phòng',
-            value: selectedType,
-            items: types,
-            onChanged: (v) => setState(() => selectedType = v),
-          ),
-
-          const SizedBox(height: 20),
-          const Text('GIÁ PHÒNG', style: _sectionStyle),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: priceRanges.map((p) {
-              final selected =
-                  minPrice == p['min'] && maxPrice == p['max'];
-              return ChoiceChip(
-                label: Text(p['label']),
-                selected: selected,
-                onSelected: (_) {
-                  setState(() {
-                    minPrice = p['min'];
-                    maxPrice = p['max'];
-                  });
-                },
-              );
-            }).toList(),
-          ),
-
-          const SizedBox(height: 20),
-          const Text('TIỆN ÍCH KHÁC', style: _sectionStyle),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: amenities.map((a) {
-              final selected = selectedAmenities.contains(a);
-              return FilterChip(
-                label: Text(a),
-                selected: selected,
-                onSelected: (v) {
-                  setState(() {
-                    v
-                        ? selectedAmenities.add(a)
-                        : selectedAmenities.remove(a);
-                  });
-                },
-              );
-            }).toList(),
-          ),
-
-          const SizedBox(height: 24),
-
-          if (_submitted) _result(),
-        ],
-      ),
+        const SizedBox(height: 24),
+        if (_submitted) _result(),
+      ]),
     );
   }
 
   // ================= RESULT =================
   Widget _result() {
+    if (_searchQuery == null) return const SizedBox.shrink();
+
     return StreamBuilder<QuerySnapshot>(
-      stream: FirebaseFirestore.instance
-          .collection('rooms')
-          .where('status', isEqualTo: 'available')
-          .snapshots(),
+      stream: _searchQuery!.snapshots(),
       builder: (context, snapshot) {
         if (!snapshot.hasData) {
-          return const Center(child: CircularProgressIndicator());
+          return const Padding(
+            padding: EdgeInsets.all(16),
+            child: Center(child: CircularProgressIndicator()),
+          );
         }
 
         final rooms = snapshot.data!.docs
             .map((doc) => Room.fromFirestore(doc))
             .where((room) {
-          if (selectedCity != 'Tất cả' &&
-              room.city != selectedCity) return false;
-
           if (selectedType != 'Tất cả' &&
               room.type != selectedType) return false;
-
-          if (district.isNotEmpty &&
-              !room.district.toLowerCase().contains(district))
-            return false;
 
           if (minPrice != null && room.price < minPrice!) return false;
           if (maxPrice != null && room.price > maxPrice!) return false;
@@ -215,8 +324,7 @@ class _SearchScreenState extends State<SearchScreen> {
                   .containsAll(selectedAmenities)) return false;
 
           return true;
-        })
-            .toList();
+        }).toList();
 
         if (rooms.isEmpty) {
           return const Padding(
@@ -235,7 +343,6 @@ class _SearchScreenState extends State<SearchScreen> {
     );
   }
 
-  // ================= ROOM ITEM =================
   Widget _roomItem(Room room) {
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
@@ -258,7 +365,6 @@ class _SearchScreenState extends State<SearchScreen> {
     );
   }
 
-  // ================= SEARCH BUTTON =================
   Widget _searchButton() {
     return Padding(
       padding: const EdgeInsets.all(16),
@@ -273,9 +379,7 @@ class _SearchScreenState extends State<SearchScreen> {
               borderRadius: BorderRadius.circular(30),
             ),
           ),
-          onPressed: () {
-            setState(() => _submitted = true);
-          },
+          onPressed: _onSearch,
           child: const Text('TÌM PHÒNG'),
         ),
       ),
@@ -283,7 +387,26 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   // ================= HELPERS =================
-  Widget _dropdown({
+  Widget _dropdownLocation({
+    required String label,
+    required LocationModel? value,
+    required List<LocationModel> items,
+    required Function(LocationModel) onChanged,
+  }) {
+    return DropdownButtonFormField<LocationModel>(
+      value: value,
+      decoration: InputDecoration(
+        labelText: label,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+      items: items
+          .map((e) => DropdownMenuItem(value: e, child: Text(e.name)))
+          .toList(),
+      onChanged: items.isEmpty ? null : (v) => onChanged(v!),
+    );
+  }
+
+  Widget _dropdownString({
     required String label,
     required String value,
     required List<String> items,
@@ -295,29 +418,11 @@ class _SearchScreenState extends State<SearchScreen> {
         labelText: label,
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
       ),
-      items: items
-          .map(
-            (e) => DropdownMenuItem(value: e, child: Text(e)),
-      )
-          .toList(),
+      items:
+      items.map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
       onChanged: (v) {
         if (v != null) onChanged(v);
       },
-    );
-  }
-
-  Widget _textInput({
-    required String label,
-    required String hint,
-    required Function(String) onChanged,
-  }) {
-    return TextField(
-      decoration: InputDecoration(
-        labelText: label,
-        hintText: hint,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-      ),
-      onChanged: onChanged,
     );
   }
 

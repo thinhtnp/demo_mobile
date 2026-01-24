@@ -25,20 +25,14 @@ class MyRoomsScreen extends StatelessWidget {
             .orderBy('createdAt', descending: true)
             .snapshots(),
         builder: (context, snapshot) {
-          // ===== LOADING =====
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-
-          // ===== ERROR =====
-          if (snapshot.hasError) {
+          if (snapshot.connectionState ==
+              ConnectionState.waiting) {
             return const Center(
-              child: Text('Có lỗi xảy ra khi tải dữ liệu'),
-            );
+                child: CircularProgressIndicator());
           }
 
-          // ===== EMPTY =====
-          if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+          if (!snapshot.hasData ||
+              snapshot.data!.docs.isEmpty) {
             return const Center(
               child: Text('Bạn chưa đăng phòng nào'),
             );
@@ -50,11 +44,8 @@ class MyRoomsScreen extends StatelessWidget {
             padding: const EdgeInsets.all(12),
             itemCount: docs.length,
             itemBuilder: (context, index) {
-              final doc = docs[index];
-
-              // ✅ DÙNG CHUNG MAPPING
-              final Room room = Room.fromFirestore(doc);
-
+              final Room room =
+              Room.fromFirestore(docs[index]);
               return _roomCard(context, room);
             },
           );
@@ -74,7 +65,6 @@ class MyRoomsScreen extends StatelessWidget {
       ),
       child: Column(
         children: [
-          // ================= IMAGE =================
           if (room.coverImage.isNotEmpty)
             ClipRRect(
               borderRadius:
@@ -97,34 +87,23 @@ class MyRoomsScreen extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // ================= TITLE =================
                 Text(
                   room.title,
                   style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 16,
-                  ),
+                      fontWeight: FontWeight.bold, fontSize: 16),
                 ),
-
                 const SizedBox(height: 6),
-
-                // ================= PRICE + AREA =================
                 Text(
                   'Giá: ${room.price}đ  •  ${room.area}m²',
                   style: const TextStyle(color: Colors.red),
                 ),
-
                 const SizedBox(height: 4),
-
-                // ================= ADDRESS =================
                 Text(
                   '${room.district}, ${room.city}',
                   style: const TextStyle(color: Colors.grey),
                 ),
-
                 const SizedBox(height: 8),
 
-                // ================= AMENITIES (SẴN CHO FILTER) =================
                 if (room.amenities.isNotEmpty)
                   Wrap(
                     spacing: 6,
@@ -133,11 +112,11 @@ class MyRoomsScreen extends StatelessWidget {
                         .take(4)
                         .map(
                           (a) => Chip(
-                        label: Text(
-                          a,
-                          style: const TextStyle(fontSize: 11),
-                        ),
-                        backgroundColor: Colors.orange.shade50,
+                        label: Text(a,
+                            style:
+                            const TextStyle(fontSize: 11)),
+                        backgroundColor:
+                        Colors.orange.shade50,
                       ),
                     )
                         .toList(),
@@ -145,17 +124,19 @@ class MyRoomsScreen extends StatelessWidget {
 
                 const SizedBox(height: 12),
 
-                // ================= STATUS + ACTIONS =================
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  mainAxisAlignment:
+                  MainAxisAlignment.spaceBetween,
                   children: [
                     Chip(
                       label: Text(
                         isAvailable ? 'Còn phòng' : 'Hết phòng',
-                        style: const TextStyle(color: Colors.white),
+                        style:
+                        const TextStyle(color: Colors.white),
                       ),
-                      backgroundColor:
-                      isAvailable ? Colors.green : Colors.grey,
+                      backgroundColor: isAvailable
+                          ? Colors.green
+                          : Colors.grey,
                     ),
 
                     Row(
@@ -188,11 +169,19 @@ class MyRoomsScreen extends StatelessWidget {
                                     EditRoomScreen(room: room),
                               ),
                             );
-                            // StreamBuilder tự refresh
                           },
                         ),
+
+                        // ===== DELETE =====
+                        IconButton(
+                          tooltip: 'Xóa phòng',
+                          icon: const Icon(Icons.delete,
+                              color: Colors.red),
+                          onPressed: () =>
+                              _confirmDeleteRoom(context, room.id),
+                        ),
                       ],
-                    )
+                    ),
                   ],
                 )
               ],
@@ -201,6 +190,66 @@ class MyRoomsScreen extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  // ================= CONFIRM DELETE =================
+  Future<void> _confirmDeleteRoom(
+      BuildContext context, String roomId) async {
+    final bool? confirm = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Xóa phòng'),
+        content: const Text(
+          'Bạn có chắc chắn muốn xóa phòng này không?\n'
+              'Hành động này không thể hoàn tác.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Hủy'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red,
+            ),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text(
+              'Xóa',
+              style: TextStyle(color: Colors.white),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm == true) {
+      await _deleteRoom(context, roomId);
+    }
+  }
+
+  // ================= DELETE ROOM =================
+  Future<void> _deleteRoom(
+      BuildContext context, String roomId) async {
+    try {
+      await FirebaseFirestore.instance
+          .collection('rooms')
+          .doc(roomId)
+          .delete();
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Đã xóa phòng'),
+          backgroundColor: Colors.green,
+        ),
+      );
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Lỗi khi xóa phòng'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
   }
 
   // ================= CONFIRM TOGGLE STATUS =================
@@ -215,8 +264,8 @@ class MyRoomsScreen extends StatelessWidget {
         title: const Text('Đổi trạng thái phòng'),
         content: Text(
           current
-              ? 'Bạn muốn chuyển phòng sang trạng thái HẾT PHÒNG?'
-              : 'Bạn muốn chuyển phòng sang trạng thái CÒN PHÒNG?',
+              ? 'Chuyển phòng sang HẾT PHÒNG?'
+              : 'Chuyển phòng sang CÒN PHÒNG?',
         ),
         actions: [
           TextButton(
@@ -232,21 +281,12 @@ class MyRoomsScreen extends StatelessWidget {
     );
 
     if (confirm == true) {
-      await _toggleStatus(roomId, current);
-    }
-  }
-
-  // ================= TOGGLE STATUS =================
-  Future<void> _toggleStatus(String roomId, bool current) async {
-    try {
       await FirebaseFirestore.instance
           .collection('rooms')
           .doc(roomId)
           .update({
         'status': current ? 'unavailable' : 'available',
       });
-    } catch (e) {
-      debugPrint('Toggle status error: $e');
     }
   }
 }

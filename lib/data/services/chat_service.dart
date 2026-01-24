@@ -182,4 +182,29 @@ class ChatService {
       await doc.reference.update({'isRead': true});
     }
   }
+  // =====================================================
+  // 🗑️ DELETE CONVERSATION (XOÁ CUỘC TRÒ CHUYỆN)
+  // =====================================================
+  Future<void> deleteConversation(String conversationId) async {
+    final convoRef = _conversationRef.doc(conversationId);
+
+    // 1️⃣ XOÁ TOÀN BỘ MESSAGES TRONG CONVERSATION
+    final messages = await convoRef.collection('messages').get();
+    for (final doc in messages.docs) {
+      await doc.reference.delete();
+    }
+
+    // 2️⃣ XOÁ CÁC NOTIFICATION LIÊN QUAN
+    final notiSnap = await _notificationRef
+        .where('conversationId', isEqualTo: conversationId)
+        .get();
+
+    for (final doc in notiSnap.docs) {
+      await doc.reference.delete();
+    }
+
+    // 3️⃣ XOÁ CONVERSATION
+    await convoRef.delete();
+  }
+
 }

@@ -5,9 +5,21 @@ class Room {
   final String title;
   final int price;
   final int area;
+
+  /// Địa chỉ chi tiết (số nhà, đường, hẻm…)
   final String address;
-  final String city;
-  final String district;
+
+  /// ================= BACKWARD COMPATIBLE =================
+  /// DỮ LIỆU CŨ (STRING) – KHÔNG XÓA
+  final String city;        // ví dụ: "Hồ Chí Minh"
+  final String district;    // ví dụ: "Thủ Đức"
+
+  /// ================= LOCATION CHUẨN (API) =================
+  /// DỮ LIỆU MỚI – DÙNG FILTER
+  final Map<String, dynamic>? province;      // {code, name}
+  final Map<String, dynamic>? districtData;  // {code, name}
+  final Map<String, dynamic>? ward;          // {code, name}
+
   final String type;
   final String description;
 
@@ -17,8 +29,7 @@ class Room {
   /// Danh sách URL ảnh chi tiết
   final List<String> images;
 
-  /// ⭐ TIỆN ÍCH (phục vụ lọc nâng cao sau này)
-  /// ví dụ: ['Máy lạnh', 'Ban công', 'Có gác']
+  /// ⭐ TIỆN ÍCH (phục vụ filter tenant)
   final List<String> amenities;
 
   final String ownerId;
@@ -31,13 +42,21 @@ class Room {
     required this.price,
     required this.area,
     required this.address,
+
+    // ===== dữ liệu cũ =====
     required this.city,
     required this.district,
+
+    // ===== dữ liệu mới =====
+    this.province,
+    this.districtData,
+    this.ward,
+
     required this.type,
     required this.description,
     required this.coverImage,
     required this.images,
-    required this.amenities, // ✅ THÊM
+    required this.amenities,
     required this.ownerId,
     this.status = 'available',
     required this.createdAt,
@@ -56,8 +75,16 @@ class Room {
       price: rawPrice is int ? rawPrice : (rawPrice as num?)?.toInt() ?? 0,
       area: rawArea is int ? rawArea : (rawArea as num?)?.toInt() ?? 0,
       address: data?['address'] ?? '',
+
+      // ===== dữ liệu cũ =====
       city: data?['city'] ?? '',
       district: data?['district'] ?? '',
+
+      // ===== dữ liệu mới =====
+      province: data?['province'],
+      districtData: data?['districtData'],
+      ward: data?['ward'],
+
       type: data?['type'] ?? '',
       description: data?['description'] ?? '',
       coverImage: data?['coverImage'] ?? '',
@@ -66,7 +93,7 @@ class Room {
           : [],
       amenities: data?['amenities'] != null
           ? List<String>.from(data!['amenities'])
-          : [], // ✅ THÊM
+          : [],
       ownerId: data?['ownerId'] ?? '',
       status: data?['status'] ?? 'available',
       createdAt: data?['createdAt'] ?? Timestamp.now(),
@@ -80,13 +107,21 @@ class Room {
       'price': price,
       'area': area,
       'address': address,
+
+      // ===== dữ liệu cũ (giữ lại) =====
       'city': city,
       'district': district,
+
+      // ===== dữ liệu mới =====
+      if (province != null) 'province': province,
+      if (districtData != null) 'districtData': districtData,
+      if (ward != null) 'ward': ward,
+
       'type': type,
       'description': description,
       'coverImage': coverImage,
       'images': images,
-      'amenities': amenities, // ✅ THÊM
+      'amenities': amenities,
       'ownerId': ownerId,
       'status': status,
       'createdAt': createdAt,
@@ -102,11 +137,14 @@ class Room {
     String? address,
     String? city,
     String? district,
+    Map<String, dynamic>? province,
+    Map<String, dynamic>? districtData,
+    Map<String, dynamic>? ward,
     String? type,
     String? description,
     String? coverImage,
     List<String>? images,
-    List<String>? amenities, // ✅ THÊM
+    List<String>? amenities,
     String? ownerId,
     String? status,
     Timestamp? createdAt,
@@ -117,13 +155,19 @@ class Room {
       price: price ?? this.price,
       area: area ?? this.area,
       address: address ?? this.address,
+
       city: city ?? this.city,
       district: district ?? this.district,
+
+      province: province ?? this.province,
+      districtData: districtData ?? this.districtData,
+      ward: ward ?? this.ward,
+
       type: type ?? this.type,
       description: description ?? this.description,
       coverImage: coverImage ?? this.coverImage,
       images: images ?? this.images,
-      amenities: amenities ?? this.amenities, // ✅ THÊM
+      amenities: amenities ?? this.amenities,
       ownerId: ownerId ?? this.ownerId,
       status: status ?? this.status,
       createdAt: createdAt ?? this.createdAt,

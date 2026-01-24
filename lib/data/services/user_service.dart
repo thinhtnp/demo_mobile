@@ -18,6 +18,28 @@ class UserService {
     return AppUser.fromMap(uid, doc.data() as Map<String, dynamic>);
   }
 
+  // ================= CHECK USER EXISTS (THÊM) =================
+  Future<bool> userExists(String uid) async {
+    final doc = await _users.doc(uid).get();
+    return doc.exists;
+  }
+
+  // ================= CREATE USER FROM GOOGLE (THÊM) =================
+  Future<void> createUserFromGoogle({
+    required String uid,
+    required String email,
+    required String name,
+  }) async {
+    await _users.doc(uid).set({
+      'uid': uid,
+      'email': email,
+      'name': name,
+      'phone': '',
+      'role': '', // ❗ chưa chọn role
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
+
   // ================= UPDATE ROLE =================
   Future<void> updateRole(String uid, String role) async {
     await _users.doc(uid).update({'role': role});

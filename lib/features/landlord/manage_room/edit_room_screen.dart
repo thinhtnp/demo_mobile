@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../../../data/models/room_model.dart';
+import '../../../data/models/location_model.dart';
 import '../../../data/services/room_service.dart';
+import '../../../data/services/location_service.dart';
 
 class EditRoomScreen extends StatefulWidget {
   final Room room;
@@ -15,32 +17,29 @@ class EditRoomScreen extends StatefulWidget {
 class _EditRoomScreenState extends State<EditRoomScreen> {
   final _formKey = GlobalKey<FormState>();
   final RoomService _roomService = RoomService();
+  final LocationService _locationService = LocationService();
 
-  // ================= FORM CONTROLLERS =================
+  // ================= TEXT CONTROLLERS =================
   late TextEditingController _titleController;
   late TextEditingController _priceController;
   late TextEditingController _areaController;
   late TextEditingController _addressController;
-  late TextEditingController _districtController;
   late TextEditingController _descriptionController;
+  late TextEditingController _coverImageController;
 
-  // URL ảnh
-  late TextEditingController _coverImageUrlController;
-  late TextEditingController _detailImagesUrlController;
+  // ================= IMAGE CONTROLLERS =================
+  late List<TextEditingController> _imageControllers;
 
-  // ===== CITY =====
-  final List<String> _cities = [
-    'Hồ Chí Minh',
-    'Hà Nội',
-    'Đà Nẵng',
-    'Cần Thơ',
-    'Bình Dương',
-    'Khác...',
-  ];
-  late String _selectedCity;
-  final TextEditingController _customCityController = TextEditingController();
+  // ================= LOCATION =================
+  List<LocationModel> _provinces = [];
+  List<LocationModel> _districts = [];
+  List<LocationModel> _wards = [];
 
-  // ===== TYPE =====
+  LocationModel? _selectedProvince;
+  LocationModel? _selectedDistrict;
+  LocationModel? _selectedWard;
+
+  // ================= OTHER =================
   final List<String> _types = [
     'Phòng trọ',
     'Căn hộ',
@@ -49,7 +48,6 @@ class _EditRoomScreenState extends State<EditRoomScreen> {
   ];
   late String _type;
 
-  // ===== AMENITIES (CHUẨN BỊ FILTER) =====
   final List<String> _allAmenities = [
     'Máy lạnh',
     'Tủ lạnh',
@@ -64,108 +62,111 @@ class _EditRoomScreenState extends State<EditRoomScreen> {
 
   bool _isLoading = false;
 
+  // ================= INIT =================
   @override
   void initState() {
     super.initState();
 
-    final room = widget.room;
+    final r = widget.room;
 
-    _titleController = TextEditingController(text: room.title);
-    _priceController = TextEditingController(text: room.price.toString());
-    _areaController = TextEditingController(text: room.area.toString());
-    _addressController = TextEditingController(text: room.address);
-    _districtController = TextEditingController(text: room.district);
-    _descriptionController = TextEditingController(text: room.description);
+    _titleController = TextEditingController(text: r.title);
+    _priceController =
+        TextEditingController(text: r.price.toString());
+    _areaController =
+        TextEditingController(text: r.area.toString());
+    _addressController = TextEditingController(text: r.address);
+    _descriptionController =
+        TextEditingController(text: r.description);
+    _coverImageController =
+        TextEditingController(text: r.coverImage);
 
-    _coverImageUrlController =
-        TextEditingController(text: room.coverImage);
-    _detailImagesUrlController =
-        TextEditingController(text: room.images.join(', '));
+    _imageControllers = r.images.isNotEmpty
+        ? r.images.map((e) => TextEditingController(text: e)).toList()
+        : [TextEditingController()];
 
-    _type = room.type;
-    _amenities = List<String>.from(room.amenities);
+    _type = r.type;
+    _amenities = List<String>.from(r.amenities);
 
-    if (_cities.contains(room.city)) {
-      _selectedCity = room.city;
-    } else {
-      _selectedCity = 'Khác...';
-      _customCityController.text = room.city;
-    }
-
-    _coverImageUrlController.addListener(() {
-      if (mounted) setState(() {});
-    });
-
-    _detailImagesUrlController.addListener(() {
-      if (mounted) setState(() {});
-    });
+    _loadLocation();
   }
 
-  @override
-  void dispose() {
-    _titleController.dispose();
-    _priceController.dispose();
-    _areaController.dispose();
-    _addressController.dispose();
-    _districtController.dispose();
-    _descriptionController.dispose();
-    _coverImageUrlController.dispose();
-    _detailImagesUrlController.dispose();
-    _customCityController.dispose();
-    super.dispose();
+  // ================= LOAD LOCATION =================
+  Future<void> _loadLocation() async {
+    _provinces = await _locationService.getProvinces();
+
+    if (widget.room.province != null) {
+      _selectedProvince = _provinces.firstWhere(
+            (e) => e.code == widget.room.province!['code'],
+      );
+
+      _districts =
+      await _locationService.getDistricts(_selectedProvince!.code);
+
+      if (widget.room.districtData != null) {
+        _selectedDistrict = _districts.firstWhere(
+              (e) => e.code == widget.room.districtData!['code'],
+        );
+
+        _wards =
+        await _locationService.getWards(_selectedDistrict!.code);
+
+        if (widget.room.ward != null) {
+          _selectedWard = _wards.firstWhere(
+                (e) => e.code == widget.room.ward!['code'],
+          );
+        }
+      }
+    }
+
+    if (mounted) setState(() {});
   }
 
   // ================= SUBMIT =================
   Future<void> _submit() async {
-    if (_isLoading) return;
     if (!_formKey.currentState!.validate()) return;
+
+    if (_selectedProvince == null ||
+        _selectedDistrict == null ||
+        _selectedWard == null) {
+      _toast('Vui lòng chọn đầy đủ Tỉnh / Quận / Phường');
+      return;
+    }
+
+    final images = _imageControllers
+        .map((c) => c.text.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
 
     try {
       setState(() => _isLoading = true);
 
-      final city = _selectedCity == 'Khác...'
-          ? _customCityController.text.trim()
-          : _selectedCity;
-
-      final coverImageUrl =
-      _coverImageUrlController.text.trim().isNotEmpty
-          ? _coverImageUrlController.text.trim()
-          : widget.room.coverImage;
-
-      final imageUrls =
-      _detailImagesUrlController.text.trim().isNotEmpty
-          ? _detailImagesUrlController.text
-          .split(',')
-          .map((e) => e.trim())
-          .where((e) => e.isNotEmpty)
-          .toList()
-          : widget.room.images;
-
       await _roomService.updateRoom(widget.room.id, {
         'title': _titleController.text.trim(),
-        'price': int.parse(_priceController.text.trim()),
-        'area': int.parse(_areaController.text.trim()),
+        'price': int.parse(_priceController.text),
+        'area': int.parse(_areaController.text),
         'address': _addressController.text.trim(),
-        'city': city,
-        'district': _districtController.text.trim(),
+
+        // backward compatible
+        'city': _selectedProvince!.name,
+        'district': _selectedDistrict!.name,
+
+        // chuẩn API
+        'province': _selectedProvince!.toMap(),
+        'districtData': _selectedDistrict!.toMap(),
+        'ward': _selectedWard!.toMap(),
+
         'type': _type,
         'description': _descriptionController.text.trim(),
-        'coverImage': coverImageUrl,
-        'images': imageUrls,
-        'amenities': _amenities, // ⭐ QUAN TRỌNG CHO FILTER
+        'coverImage': _coverImageController.text.trim(),
+        'images': images,
+        'amenities': _amenities,
       });
 
       if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Cập nhật phòng thành công')),
-      );
-
+      _toast('Cập nhật phòng thành công');
       Navigator.pop(context);
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Lỗi: $e')),
-      );
+      _toast('Lỗi: $e');
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -185,26 +186,49 @@ class _EditRoomScreenState extends State<EditRoomScreen> {
               _text(_titleController, 'Tiêu đề', required: true),
               _number(_priceController, 'Giá'),
               _number(_areaController, 'Diện tích'),
-              _text(_addressController, 'Địa chỉ'),
+              _text(_addressController, 'Địa chỉ chi tiết'),
 
-              DropdownButtonFormField<String>(
-                value: _selectedCity,
-                decoration: const InputDecoration(labelText: 'Thành phố'),
-                items: _cities
-                    .map((c) => DropdownMenuItem(value: c, child: Text(c)))
-                    .toList(),
-                onChanged: (v) => setState(() => _selectedCity = v!),
+              _dropdownLocation(
+                label: 'Tỉnh / Thành phố',
+                value: _selectedProvince,
+                items: _provinces,
+                onChanged: (v) async {
+                  _selectedProvince = v;
+                  _selectedDistrict = null;
+                  _selectedWard = null;
+                  _districts =
+                  await _locationService.getDistricts(v.code);
+                  _wards = [];
+                  setState(() {});
+                },
               ),
-              if (_selectedCity == 'Khác...')
-                _text(_customCityController, 'Nhập thành phố'),
 
-              _text(_districtController, 'Quận / Huyện'),
+              _dropdownLocation(
+                label: 'Quận / Huyện',
+                value: _selectedDistrict,
+                items: _districts,
+                onChanged: (v) async {
+                  _selectedDistrict = v;
+                  _selectedWard = null;
+                  _wards =
+                  await _locationService.getWards(v.code);
+                  setState(() {});
+                },
+              ),
+
+              _dropdownLocation(
+                label: 'Phường / Xã',
+                value: _selectedWard,
+                items: _wards,
+                onChanged: (v) => setState(() => _selectedWard = v),
+              ),
 
               DropdownButtonFormField<String>(
                 value: _type,
                 decoration: const InputDecoration(labelText: 'Loại phòng'),
                 items: _types
-                    .map((t) => DropdownMenuItem(value: t, child: Text(t)))
+                    .map((e) =>
+                    DropdownMenuItem(value: e, child: Text(e)))
                     .toList(),
                 onChanged: (v) => setState(() => _type = v!),
               ),
@@ -212,71 +236,15 @@ class _EditRoomScreenState extends State<EditRoomScreen> {
               _text(_descriptionController, 'Mô tả', maxLines: 3),
 
               const SizedBox(height: 16),
-
-              _text(_coverImageUrlController, 'URL ảnh đại diện'),
-              if (_coverImageUrlController.text.isNotEmpty)
-                Image.network(
-                  _coverImageUrlController.text,
-                  height: 120,
-                  errorBuilder: (_, __, ___) =>
-                  const Icon(Icons.image, size: 48),
-                ),
-
-              const SizedBox(height: 16),
-
-              _text(
-                _detailImagesUrlController,
-                'URL ảnh chi tiết (cách nhau dấu ,)',
-                maxLines: 2,
-              ),
-
-              Wrap(
-                children: _detailImagesUrlController.text
-                    .split(',')
-                    .map((e) => e.trim())
-                    .where((e) => e.isNotEmpty)
-                    .map(
-                      (url) => Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: Image.network(
-                      url,
-                      width: 80,
-                      height: 80,
-                      errorBuilder: (_, __, ___) =>
-                      const Icon(Icons.image),
-                    ),
-                  ),
-                )
-                    .toList(),
-              ),
-
-              const SizedBox(height: 16),
-
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'Tiện ích',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ),
-              Wrap(
-                spacing: 8,
-                children: _allAmenities.map((a) {
-                  final selected = _amenities.contains(a);
-                  return FilterChip(
-                    label: Text(a),
-                    selected: selected,
-                    onSelected: (v) {
-                      setState(() {
-                        v ? _amenities.add(a) : _amenities.remove(a);
-                      });
-                    },
-                  );
-                }).toList(),
-              ),
+              _text(_coverImageController, 'URL ảnh đại diện'),
 
               const SizedBox(height: 24),
+              _imageSection(),
 
+              const SizedBox(height: 24),
+              _amenitySection(),
+
+              const SizedBox(height: 24),
               ElevatedButton(
                 onPressed: _isLoading ? null : _submit,
                 child: _isLoading
@@ -290,13 +258,83 @@ class _EditRoomScreenState extends State<EditRoomScreen> {
     );
   }
 
+  // ================= IMAGE SECTION =================
+  Widget _imageSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Ảnh chi tiết',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 8),
+
+        ..._imageControllers.asMap().entries.map((entry) {
+          final i = entry.key;
+          final ctrl = entry.value;
+
+          return Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: ctrl,
+                  decoration: InputDecoration(
+                    labelText: 'URL ảnh ${i + 1}',
+                  ),
+                ),
+              ),
+              IconButton(
+                icon: const Icon(Icons.delete, color: Colors.red),
+                onPressed: () {
+                  if (_imageControllers.length == 1) return;
+                  setState(() => _imageControllers.removeAt(i));
+                },
+              ),
+            ],
+          );
+        }),
+
+        TextButton.icon(
+          onPressed: () =>
+              setState(() => _imageControllers.add(TextEditingController())),
+          icon: const Icon(Icons.add),
+          label: const Text('Thêm ảnh'),
+        ),
+      ],
+    );
+  }
+
+  // ================= AMENITIES =================
+  Widget _amenitySection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Tiện ích',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
+        Wrap(
+          spacing: 8,
+          children: _allAmenities.map((a) {
+            final selected = _amenities.contains(a);
+            return FilterChip(
+              label: Text(a),
+              selected: selected,
+              onSelected: (v) {
+                setState(() {
+                  v ? _amenities.add(a) : _amenities.remove(a);
+                });
+              },
+            );
+          }).toList(),
+        ),
+      ],
+    );
+  }
+
   // ================= HELPERS =================
-  Widget _text(
-      TextEditingController c,
-      String label, {
-        bool required = false,
-        int maxLines = 1,
-      }) {
+  Widget _text(TextEditingController c, String label,
+      {bool required = false, int maxLines = 1}) {
     return TextFormField(
       controller: c,
       maxLines: maxLines,
@@ -311,8 +349,30 @@ class _EditRoomScreenState extends State<EditRoomScreen> {
       controller: c,
       keyboardType: TextInputType.number,
       decoration: InputDecoration(labelText: label),
-      validator:
-          (v) => v == null || int.tryParse(v) == null ? 'Không hợp lệ' : null,
+      validator: (v) =>
+      v == null || int.tryParse(v) == null ? 'Không hợp lệ' : null,
     );
+  }
+
+  Widget _dropdownLocation({
+    required String label,
+    required LocationModel? value,
+    required List<LocationModel> items,
+    required Function(LocationModel) onChanged,
+  }) {
+    return DropdownButtonFormField<LocationModel>(
+      value: value,
+      decoration: InputDecoration(labelText: label),
+      items: items
+          .map((e) =>
+          DropdownMenuItem<LocationModel>(value: e, child: Text(e.name)))
+          .toList(),
+      onChanged: items.isEmpty ? null : (v) => onChanged(v!),
+    );
+  }
+
+  void _toast(String msg) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(msg)));
   }
 }

@@ -26,10 +26,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _loading = true;
   bool _saving = false;
 
+  static const Color themeColor = Colors.orange;
+
   @override
   void initState() {
     super.initState();
     _loadProfile();
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _phoneCtrl.dispose();
+    super.dispose();
   }
 
   // ================= LOAD PROFILE =================
@@ -47,9 +56,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       _phoneCtrl.text = data['phone'] ?? '';
     }
 
-    if (mounted) {
-      setState(() => _loading = false);
-    }
+    if (mounted) setState(() => _loading = false);
   }
 
   // ================= PICK AVATAR =================
@@ -65,6 +72,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Future<void> _saveProfile() async {
     if (user == null) return;
 
+    final name = _nameCtrl.text.trim();
+    final phone = _phoneCtrl.text.trim();
+
+    if (name.isEmpty) {
+      _toast('Tên không được để trống');
+      return;
+    }
+
     setState(() => _saving = true);
 
     try {
@@ -72,25 +87,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
           .collection('users')
           .doc(user!.uid)
           .update({
-        'name': _nameCtrl.text.trim(),
-        'phone': _phoneCtrl.text.trim(),
+        'name': name,
+        'phone': phone,
+        'role': 'landlord',
+        'updatedAt': FieldValue.serverTimestamp(),
       });
 
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Cập nhật thông tin thành công 🎉'),
-          backgroundColor: Colors.green,
-        ),
-      );
-    } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Lỗi cập nhật: $e'),
-          backgroundColor: Colors.red,
-        ),
-      );
+      _toast('Đã lưu thông tin');
+    } catch (_) {
+      _toast('Lỗi cập nhật thông tin');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -114,19 +119,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return Scaffold(
       backgroundColor: Colors.grey.shade100,
       appBar: AppBar(
-        title: const Text('Tài khoản chủ trọ'),
-        backgroundColor: Colors.orange,
-        foregroundColor: Colors.white,
+        title: const Text('Tài khoản'),
+        backgroundColor: Colors.white,
+        foregroundColor: Colors.black,
+        elevation: 1,
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
         child: Column(
           children: [
             _header(),
-            const SizedBox(height: 16),
+            const SizedBox(height: 20),
             _infoCard(),
-            const SizedBox(height: 24),
+            const SizedBox(height: 30),
             _actionButtons(),
           ],
         ),
@@ -136,117 +143,132 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   // ================= HEADER =================
   Widget _header() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 24),
-      decoration: const BoxDecoration(
-        color: Colors.orange,
-        borderRadius: BorderRadius.only(
-          bottomLeft: Radius.circular(24),
-          bottomRight: Radius.circular(24),
+    return Column(
+      children: [
+        GestureDetector(
+          onTap: _pickAvatar,
+          child: CircleAvatar(
+            radius: 48,
+            backgroundColor: themeColor,
+            backgroundImage:
+            avatarImage != null ? FileImage(avatarImage!) : null,
+            child: avatarImage == null
+                ? const Icon(Icons.person, size: 50, color: Colors.white)
+                : null,
+          ),
         ),
-      ),
-      child: Column(
-        children: [
-          GestureDetector(
-            onTap: _pickAvatar,
-            child: CircleAvatar(
-              radius: 48,
-              backgroundColor: Colors.white,
-              backgroundImage:
-              avatarImage != null ? FileImage(avatarImage!) : null,
-              child: avatarImage == null
-                  ? const Icon(
-                Icons.person,
-                size: 50,
-                color: Colors.orange,
-              )
-                  : null,
-            ),
+        const SizedBox(height: 12),
+        Text(
+          _nameCtrl.text.isNotEmpty ? _nameCtrl.text : 'Chủ trọ',
+          style: const TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.bold,
           ),
-          const SizedBox(height: 12),
-          Text(
-            _nameCtrl.text.isNotEmpty
-                ? _nameCtrl.text
-                : 'Chủ trọ',
-            style: const TextStyle(
-              fontSize: 18,
-              color: Colors.white,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            user?.email ?? '',
-            style: const TextStyle(color: Colors.white70),
-          ),
-        ],
-      ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          user?.email ?? '',
+          style: const TextStyle(color: Colors.grey),
+        ),
+        const SizedBox(height: 6),
+        const Chip(
+          label: Text('LANDLORD'),
+          visualDensity: VisualDensity.compact,
+        ),
+      ],
     );
   }
 
   // ================= INFO CARD =================
   Widget _infoCard() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Card(
-        shape:
-        RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            children: [
-              _input('Họ và tên', _nameCtrl),
-              _input(
-                'Số điện thoại',
-                _phoneCtrl,
-                keyboard: TextInputType.phone,
-              ),
-              const SizedBox(height: 8),
-              _infoTile('Email', user?.email ?? ''),
-              _infoTile('Vai trò', 'Chủ nhà'),
-            ],
-          ),
+    return Card(
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          children: [
+            _inputRow(Icons.badge, 'Họ và tên', _nameCtrl),
+            _inputRow(
+              Icons.phone,
+              'Số điện thoại',
+              _phoneCtrl,
+              keyboard: TextInputType.phone,
+            ),
+            _infoRow(Icons.email, 'Email', user?.email ?? ''),
+            _infoRow(Icons.security, 'Vai trò', 'Chủ trọ'),
+          ],
         ),
       ),
     );
   }
 
-  // ================= ACTION BUTTONS =================
+  // ================= ACTION =================
   Widget _actionButtons() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Column(
-        children: [
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: _saving ? null : _saveProfile,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.orange,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(30),
-                ),
-              ),
-              child: _saving
-                  ? const CircularProgressIndicator(color: Colors.white)
-                  : const Text(
-                'LƯU THÔNG TIN',
-                style: TextStyle(color: Colors.white),
+    return Column(
+      children: [
+        SizedBox(
+          width: double.infinity,
+          child: ElevatedButton(
+            onPressed: _saving ? null : _saveProfile,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: themeColor,
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(30),
               ),
             ),
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              icon: const Icon(Icons.logout, color: Colors.red),
-              label: const Text(
-                'ĐĂNG XUẤT',
-                style: TextStyle(color: Colors.red),
+            child: _saving
+                ? const SizedBox(
+              width: 22,
+              height: 22,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: Colors.white,
               ),
-              onPressed: _logout,
+            )
+                : const Text('LƯU THÔNG TIN'),
+          ),
+        ),
+        const SizedBox(height: 12),
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            icon: const Icon(Icons.logout, color: Colors.red),
+            label: const Text(
+              'ĐĂNG XUẤT',
+              style: TextStyle(color: Colors.red),
+            ),
+            onPressed: _logout,
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ================= COMPONENTS =================
+  Widget _inputRow(
+      IconData icon,
+      String label,
+      TextEditingController ctrl, {
+        TextInputType keyboard = TextInputType.text,
+      }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Row(
+        children: [
+          Icon(icon, color: Colors.grey[700]),
+          const SizedBox(width: 12),
+          Expanded(
+            child: TextField(
+              controller: ctrl,
+              keyboardType: keyboard,
+              decoration: InputDecoration(
+                labelText: label,
+                isDense: true,
+                border: const OutlineInputBorder(),
+              ),
             ),
           ),
         ],
@@ -254,33 +276,32 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  // ================= WIDGET =================
-  Widget _input(
-      String label,
-      TextEditingController ctrl, {
-        TextInputType keyboard = TextInputType.text,
-      }) {
+  Widget _infoRow(IconData icon, String label, String value) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: TextField(
-        controller: ctrl,
-        keyboardType: keyboard,
-        decoration: InputDecoration(
-          labelText: label,
-          border: const OutlineInputBorder(),
-        ),
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Row(
+        children: [
+          Icon(icon, color: Colors.grey[700]),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _infoTile(String label, String value) {
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      title: Text(
-        label,
-        style: const TextStyle(fontWeight: FontWeight.bold),
-      ),
-      subtitle: Text(value),
-    );
+  void _toast(String msg) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(msg)));
   }
 }

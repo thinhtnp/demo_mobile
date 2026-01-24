@@ -26,9 +26,13 @@ class AuthService {
   // ================= GOOGLE LOGIN (FIX WEB + MOBILE) =================
   Future<User?> loginWithGoogle() async {
     if (kIsWeb) {
-      // ===== WEB: DÙNG POPUP =====
+      // ===== WEB =====
       final GoogleAuthProvider provider = GoogleAuthProvider();
-      provider.setCustomParameters({'prompt': 'select_account'});
+
+      // 👉 BẮT BUỘC HIỆN CHỌN TÀI KHOẢN
+      provider.setCustomParameters({
+        'prompt': 'select_account',
+      });
 
       final UserCredential result =
       await _auth.signInWithPopup(provider);
@@ -37,6 +41,9 @@ class AuthService {
     } else {
       // ===== ANDROID / IOS =====
       final GoogleSignIn googleSignIn = GoogleSignIn();
+
+      // 👉 QUAN TRỌNG: LOGOUT GOOGLE TRƯỚC
+      await googleSignIn.signOut();
 
       final GoogleSignInAccount? googleUser =
       await googleSignIn.signIn();
